@@ -1,14 +1,12 @@
 /**
- * 現場物料與多階製程管理系統 - 主控台、雙帳現場表單與 BOM 編輯器 (完整修復版: console.js)
+ * 現場物料與多階製程管理系統 - 主控台、雙帳現場表單與全站搜尋選單 (v2.2 完整版: console.js)
  * ----------------------------------------------------------------------
- * 搭配 database.rules.json、Code.gs、engine.js，免修改 index.html 與 style.css。
- * 包含功能：
- * 1. Gmail 白名單登入驗證與權限分級（支援展示模式免金鑰試玩）。
- * 2. 雙帳現場登錄：外部進貨（入庫房/現場）、庫房調撥（庫房發料➔現場 / 現場完工➔庫房含訂單或無訂單備庫）、
- *    每日製程報工（批號級 WIP 併批、混批材料、重工防二次扣料、完工直入庫房）、正式出貨、盤點調整。
- * 3. 不可變流水帳與沖銷作廢：含報廢/盤點快捷篩選、連鎖作廢警示、完整回補 WIP 批號。
- * 4. 積木式多階製程 BOM 編輯器：投入材料與配方支援即時關鍵字搜尋，下方每張 BOM 卡片可直接修改與刪除。
- * 5. 管理員料號全生命週期管理：新增雙帳期初、編輯規格、型號代碼原子更名遷移、停用封存與安全硬刪。
+ * 搭配 database.rules.json、Code.gs、engine.js，免修改 engine.js 與 style.css。
+ * 升級項目：
+ * 1. 全站自動搜尋選單引擎 (Auto Searchable Select)：在不改動原有事件與邏輯下，
+ *    自動將全站所有型號、排程、站別、製程下拉選單升級為支援多關鍵字、✕ 清除與鍵盤快選的搜尋框。
+ * 2. 強化下方 BOM 卡片管理按鈕 (MutationObserver)，管理員登入後穩定顯示「修改」與「刪除」。
+ * 3. 完整保留雙帳(庫房/現場)、批號級 WIP 併批、重工、作廢沖銷與料號編輯/更名/停用/刪除功能。
  */
 
 window.AppConsole = (function () {
@@ -17,6 +15,12 @@ window.AppConsole = (function () {
 
   const DRAFT_KEY = 'factory_wms_field_draft_v2';
   const LAST_WORKLOG_KEY = 'factory_wms_last_worklog_v2';
+
+  // 僅保留 2~3 個固定選項的簡單切換鈕不套用搜尋框，其餘全站下拉選單一律自動升級
+  const SKIP_SEARCH_IDS = new Set([
+    'in-loc', 'out-loc', 'adj-loc', 'wk-dest-loc',
+    'it-type', 'ed-type', 'wl-role'
+  ]);
 
   const CState = {
     initialized: false,
@@ -32,10 +36,12 @@ window.AppConsole = (function () {
     bomEditorOpen: false,
     bomDraft: null,
     selectedBomPickCode: '',
-    listenersAttached: false
+    listenersAttached: false,
+    bomObserver: null,
+    selectObserver: null
   };
 
-  /* ==================== 0. 注入主控台與搜尋選單專屬樣式 ==================== */
+  /* ==================== 0. 注入主控台與全站搜尋選單樣式 ==================== */
   function injectConsoleStyles() {
     if (document.getElementById('console-injected-styles')) return;
     const style = document.createElement('style');
@@ -86,25 +92,34 @@ window.AppConsole = (function () {
       .mat-alloc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
       .lot-split-row { display: grid; grid-template-columns: 1fr 110px auto; gap: 8px; margin-bottom: 6px; align-items: center; }
 
-      /* 即時關鍵字搜尋選單 (Searchable ComboBox) */
+      /* 全站共用即時搜尋選單 (Searchable ComboBox & Auto-Enhanced Select) */
       .wms-combo { position: relative; width: 100%; }
-      .wms-combo-input { padding-right: 28px; cursor: text; }
+      .wms-native-hidden { display: none !important; }
+      .wms-combo-input { padding-right: 52px !important; cursor: text; }
+      .wms-combo-clear {
+        position: absolute; right: 26px; top: 50%; transform: translateY(-50%);
+        border: none; background: #e2e8f0; color: #475569;
+        width: 19px; height: 19px; border-radius: 50%; font-size: 0.72rem;
+        line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0;
+      }
+      .wms-combo-clear:hover { background: #cbd5e1; color: #0f172a; }
       .wms-combo-arrow {
-        position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-        color: var(--muted); font-size: 0.75rem; pointer-events: none;
+        position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
+        color: var(--muted); font-size: 0.72rem; pointer-events: none;
       }
       .wms-combo-menu {
         position: absolute; left: 0; right: 0; top: calc(100% + 4px);
         background: #fff; border: 1px solid #93c5fd; border-radius: 10px;
         box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
-        max-height: 240px; overflow-y: auto; z-index: 120;
+        max-height: 260px; overflow-y: auto; z-index: 160;
       }
       .wms-combo-opt {
         padding: 8px 12px; cursor: pointer; border-bottom: 1px solid #f1f5f9;
         display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.88rem;
       }
       .wms-combo-opt:last-child { border-bottom: none; }
-      .wms-combo-opt:hover, .wms-combo-opt.selected { background: #eff6ff; color: #1e3a8a; }
+      .wms-combo-opt:hover, .wms-combo-opt.active-hl, .wms-combo-opt.selected { background: #eff6ff; color: #1e3a8a; }
+      .wms-combo-opt.selected { font-weight: 700; }
       .wms-combo-empty { padding: 10px 12px; color: var(--muted); font-size: 0.84rem; text-align: center; }
 
       /* BOM 積木編輯器與卡片管理列 */
@@ -164,7 +179,271 @@ window.AppConsole = (function () {
     document.head.appendChild(style);
   }
 
-  /* ==================== 通用即時搜尋選單元件 (mountSearchCombo) ==================== */
+  /* ==================== 全站自動搜尋選單引擎（透明增強所有 <select>） ==================== */
+  function matchMultiKeywords(haystack, query) {
+    const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return true;
+    const h = String(haystack || '').toLowerCase();
+    return tokens.every(t => h.includes(t));
+  }
+
+  function enhanceSelectElement(select) {
+    if (!select || select.tagName !== 'SELECT') return;
+    if (select.dataset.wmsSearchEnhanced === '1') return;
+    if (select.dataset.noSearch === '1' || SKIP_SEARCH_IDS.has(select.id)) return;
+    if (!select.parentNode) return;
+
+    select.dataset.wmsSearchEnhanced = '1';
+    const wasRequired = select.required;
+    // 移轉原生 required 至可見輸入框，避免隱藏 select 觸發 Chrome "not focusable" 驗證錯誤
+    select.required = false;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'wms-combo';
+    select.parentNode.insertBefore(wrap, select);
+    wrap.appendChild(select);
+    select.classList.add('wms-native-hidden');
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'input wms-combo-input';
+    input.placeholder = '🔍 點擊或輸入關鍵字搜尋...';
+    input.autocomplete = 'off';
+    if (wasRequired) input.required = true;
+
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'wms-combo-clear hidden';
+    clearBtn.title = '清除並重搜';
+    clearBtn.textContent = '✕';
+
+    const arrow = document.createElement('span');
+    arrow.className = 'wms-combo-arrow';
+    arrow.textContent = '▼';
+
+    const menu = document.createElement('div');
+    menu.className = 'wms-combo-menu hidden';
+
+    wrap.appendChild(input);
+    wrap.appendChild(clearBtn);
+    wrap.appendChild(arrow);
+    wrap.appendChild(menu);
+
+    let hlIndex = -1;
+    let currentMatches = [];
+    let isMenuOpen = false;
+
+    const nativeValDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    const getNativeVal = () => (nativeValDesc && nativeValDesc.get) ? nativeValDesc.get.call(select) : select.value;
+    const setNativeVal = (v) => {
+      if (nativeValDesc && nativeValDesc.set) nativeValDesc.set.call(select, v);
+      else select.value = v;
+    };
+
+    const getSelectedOptionText = () => {
+      const idx = select.selectedIndex;
+      if (idx >= 0 && select.options[idx]) return select.options[idx].textContent.trim();
+      return '';
+    };
+
+    const updateClearVisibility = () => {
+      clearBtn.classList.toggle('hidden', !input.value || select.disabled);
+    };
+
+    const syncFromSelect = () => {
+      input.disabled = select.disabled;
+      if (document.activeElement !== input) {
+        input.value = getSelectedOptionText();
+      }
+      updateClearVisibility();
+    };
+
+    // 攔截其他程式直接指派 select.value = 'xxx'，同步更新可見輸入框文字
+    try {
+      if (nativeValDesc && nativeValDesc.configurable) {
+        Object.defineProperty(select, 'value', {
+          configurable: true,
+          get() { return getNativeVal(); },
+          set(v) {
+            setNativeVal(v);
+            syncFromSelect();
+          }
+        });
+      }
+    } catch {}
+
+    const closeMenu = (restoreText = true) => {
+      isMenuOpen = false;
+      hlIndex = -1;
+      menu.classList.add('hidden');
+      if (restoreText) {
+        input.value = getSelectedOptionText();
+        updateClearVisibility();
+      }
+    };
+
+    const commitOption = (val) => {
+      const prevVal = getNativeVal();
+      setNativeVal(val);
+      input.value = getSelectedOptionText();
+      closeMenu(false);
+      updateClearVisibility();
+      if (prevVal !== val) {
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    const highlightItem = (idx) => {
+      const items = menu.querySelectorAll('.wms-combo-opt');
+      items.forEach(el => el.classList.remove('active-hl'));
+      if (idx >= 0 && idx < items.length) {
+        hlIndex = idx;
+        items[idx].classList.add('active-hl');
+        items[idx].scrollIntoView({ block: 'nearest' });
+      }
+    };
+
+    const renderMenu = (filterText) => {
+      const curVal = getNativeVal();
+      const opts = Array.from(select.options).map(o => ({
+        value: o.value,
+        text: o.textContent.trim(),
+        disabled: o.disabled
+      }));
+
+      currentMatches = opts.filter(o => matchMultiKeywords(`${o.value} ${o.text}`, filterText));
+      hlIndex = -1;
+
+      if (currentMatches.length === 0) {
+        menu.innerHTML = `<div class="wms-combo-empty">查無符合「${E.escapeHtml(filterText)}」的項目</div>`;
+      } else {
+        menu.innerHTML = currentMatches.slice(0, 100).map((o, idx) => `
+          <div class="wms-combo-opt ${o.value === curVal ? 'selected' : ''}" data-opt-idx="${idx}">
+            <span>${E.escapeHtml(o.text)}</span>
+          </div>`).join('');
+
+        menu.querySelectorAll('.wms-combo-opt').forEach(el => {
+          el.addEventListener('mousedown', e => {
+            e.preventDefault();
+            const picked = currentMatches[Number(el.dataset.optIdx)];
+            if (picked && !picked.disabled) commitOption(picked.value);
+          });
+        });
+      }
+
+      isMenuOpen = true;
+      menu.classList.remove('hidden');
+    };
+
+    input.addEventListener('focus', () => {
+      if (select.disabled) return;
+      const selTxt = getSelectedOptionText();
+      if (input.value === selTxt) {
+        input.select();
+        renderMenu('');
+      } else {
+        renderMenu(input.value);
+      }
+      updateClearVisibility();
+    });
+
+    input.addEventListener('click', () => {
+      if (select.disabled) return;
+      if (!isMenuOpen) {
+        const selTxt = getSelectedOptionText();
+        renderMenu(input.value === selTxt ? '' : input.value);
+      }
+    });
+
+    input.addEventListener('input', () => {
+      renderMenu(input.value);
+      updateClearVisibility();
+    });
+
+    input.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!isMenuOpen) renderMenu('');
+        const next = Math.min(currentMatches.length - 1, hlIndex + 1);
+        highlightItem(next);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (isMenuOpen) highlightItem(Math.max(0, hlIndex - 1));
+      } else if (e.key === 'Enter' && isMenuOpen) {
+        e.preventDefault();
+        const pickIdx = hlIndex >= 0 ? hlIndex : (currentMatches.length > 0 ? 0 : -1);
+        if (pickIdx >= 0 && currentMatches[pickIdx] && !currentMatches[pickIdx].disabled) {
+          commitOption(currentMatches[pickIdx].value);
+        }
+      } else if (e.key === 'Escape') {
+        closeMenu(true);
+        input.blur();
+      }
+    });
+
+    input.addEventListener('blur', () => {
+      setTimeout(() => {
+        if (!isMenuOpen) {
+          input.value = getSelectedOptionText();
+          updateClearVisibility();
+          return;
+        }
+        const typed = input.value.trim();
+        const exact = Array.from(select.options).find(o =>
+          o.value.toLowerCase() === typed.toLowerCase() || o.textContent.trim() === typed
+        );
+        if (exact && exact.value !== getNativeVal()) {
+          commitOption(exact.value);
+        } else {
+          closeMenu(true);
+        }
+      }, 150);
+    });
+
+    clearBtn.addEventListener('mousedown', e => {
+      e.preventDefault();
+      input.value = '';
+      input.focus();
+      renderMenu('');
+      updateClearVisibility();
+    });
+
+    select.addEventListener('change', () => syncFromSelect());
+
+    // 監聽該 select 的 <option> 動態重建（如切換帳別或排程時 innerHTML 更新）
+    const optObs = new MutationObserver(() => {
+      syncFromSelect();
+      if (isMenuOpen) renderMenu('');
+    });
+    optObs.observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+
+    syncFromSelect();
+  }
+
+  function scanAndEnhanceAllSelects(root = document) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.tagName === 'SELECT') {
+      enhanceSelectElement(root);
+      return;
+    }
+    root.querySelectorAll('select').forEach(enhanceSelectElement);
+  }
+
+  function startGlobalSelectEnhancer() {
+    scanAndEnhanceAllSelects(document);
+    if (CState.selectObserver) return;
+    CState.selectObserver = new MutationObserver(mutations => {
+      mutations.forEach(m => {
+        m.addedNodes.forEach(node => {
+          if (node && node.nodeType === 1) scanAndEnhanceAllSelects(node);
+        });
+      });
+    });
+    CState.selectObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
+  /* ==================== BOM 專用搜尋選單元件 (mountSearchCombo) ==================== */
   function mountSearchCombo(container, { options = [], value = '', placeholder = '🔍 輸入關鍵字搜尋...', onChange = null }) {
     if (!container) return;
     let currentVal = value || '';
@@ -173,31 +452,44 @@ window.AppConsole = (function () {
     container.innerHTML = `
       <div class="wms-combo">
         <input type="text" class="input wms-combo-input" placeholder="${E.escapeHtml(placeholder)}" autocomplete="off" />
+        <button type="button" class="wms-combo-clear hidden" title="清除並重搜">✕</button>
         <span class="wms-combo-arrow">▼</span>
         <div class="wms-combo-menu hidden"></div>
       </div>`;
 
     const input = container.querySelector('.wms-combo-input');
+    const clearBtn = container.querySelector('.wms-combo-clear');
     const menu = container.querySelector('.wms-combo-menu');
 
+    let hlIndex = -1;
+    let matchedCache = [];
+
     const initialOpt = findOpt(currentVal);
-    if (initialOpt) {
-      input.value = initialOpt.display;
-    } else if (currentVal) {
-      input.value = currentVal;
-    }
+    if (initialOpt) input.value = initialOpt.display;
+    else if (currentVal) input.value = currentVal;
+
+    const syncClear = () => clearBtn.classList.toggle('hidden', !input.value);
+    syncClear();
+
+    const pickVal = (val) => {
+      const pickedOpt = findOpt(val);
+      currentVal = val;
+      input.value = pickedOpt ? pickedOpt.display : val;
+      menu.classList.add('hidden');
+      hlIndex = -1;
+      syncClear();
+      if (typeof onChange === 'function') onChange(val);
+    };
 
     const renderMenu = (filterText) => {
-      const kw = String(filterText || '').trim().toLowerCase();
-      const matched = kw
-        ? options.filter(o => (o.searchText || `${o.value} ${o.display}`).toLowerCase().includes(kw))
-        : options;
+      matchedCache = options.filter(o => matchMultiKeywords(o.searchText || `${o.value} ${o.display}`, filterText));
+      hlIndex = -1;
 
-      if (matched.length === 0) {
+      if (matchedCache.length === 0) {
         menu.innerHTML = `<div class="wms-combo-empty">查無符合「${E.escapeHtml(filterText)}」的料號</div>`;
       } else {
-        menu.innerHTML = matched.slice(0, 80).map(o => `
-          <div class="wms-combo-opt ${o.value === currentVal ? 'selected' : ''}" data-val="${E.escapeHtml(o.value)}">
+        menu.innerHTML = matchedCache.slice(0, 80).map((o, idx) => `
+          <div class="wms-combo-opt ${o.value === currentVal ? 'selected' : ''}" data-cidx="${idx}">
             <span><strong>${E.escapeHtml(o.value)}</strong>${o.name && o.name !== o.value ? ` — ${E.escapeHtml(o.name)}` : ''}</span>
             ${o.badge ? `<span class="badge ${o.badgeCls || 'badge-raw'}">${E.escapeHtml(o.badge)}</span>` : ''}
           </div>`).join('');
@@ -205,12 +497,8 @@ window.AppConsole = (function () {
         menu.querySelectorAll('.wms-combo-opt').forEach(item => {
           item.addEventListener('mousedown', e => {
             e.preventDefault();
-            const pickedVal = item.dataset.val;
-            const pickedOpt = findOpt(pickedVal);
-            currentVal = pickedVal;
-            input.value = pickedOpt ? pickedOpt.display : pickedVal;
-            menu.classList.add('hidden');
-            if (typeof onChange === 'function') onChange(pickedVal);
+            const picked = matchedCache[Number(item.dataset.cidx)];
+            if (picked) pickVal(picked.value);
           });
         });
       }
@@ -219,13 +507,13 @@ window.AppConsole = (function () {
 
     input.addEventListener('focus', () => {
       const curOpt = findOpt(currentVal);
-      // 若框內顯示的是已選中的完整名稱，聚焦時先展示完整清單並全選文字方便直接打字搜尋
       if (curOpt && input.value === curOpt.display) {
         input.select();
         renderMenu('');
       } else {
         renderMenu(input.value);
       }
+      syncClear();
     });
 
     input.addEventListener('click', () => {
@@ -237,6 +525,42 @@ window.AppConsole = (function () {
 
     input.addEventListener('input', () => {
       renderMenu(input.value);
+      syncClear();
+    });
+
+    input.addEventListener('keydown', e => {
+      const isOpen = !menu.classList.contains('hidden');
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!isOpen) renderMenu('');
+        const items = menu.querySelectorAll('.wms-combo-opt');
+        hlIndex = Math.min(items.length - 1, hlIndex + 1);
+        items.forEach((el, i) => el.classList.toggle('active-hl', i === hlIndex));
+        if (items[hlIndex]) items[hlIndex].scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'ArrowUp' && isOpen) {
+        e.preventDefault();
+        const items = menu.querySelectorAll('.wms-combo-opt');
+        hlIndex = Math.max(0, hlIndex - 1);
+        items.forEach((el, i) => el.classList.toggle('active-hl', i === hlIndex));
+        if (items[hlIndex]) items[hlIndex].scrollIntoView({ block: 'nearest' });
+      } else if (e.key === 'Enter' && isOpen) {
+        e.preventDefault();
+        const idx = hlIndex >= 0 ? hlIndex : (matchedCache.length > 0 ? 0 : -1);
+        if (idx >= 0 && matchedCache[idx]) pickVal(matchedCache[idx].value);
+      } else if (e.key === 'Escape') {
+        menu.classList.add('hidden');
+        const prevOpt = findOpt(currentVal);
+        input.value = prevOpt ? prevOpt.display : (currentVal || '');
+        syncClear();
+      }
+    });
+
+    clearBtn.addEventListener('mousedown', e => {
+      e.preventDefault();
+      input.value = '';
+      input.focus();
+      renderMenu('');
+      syncClear();
     });
 
     input.addEventListener('blur', () => {
@@ -245,14 +569,13 @@ window.AppConsole = (function () {
         const typed = input.value.trim();
         const exact = options.find(o => o.value.toLowerCase() === typed.toLowerCase() || o.display === typed);
         if (exact) {
-          currentVal = exact.value;
-          input.value = exact.display;
-          if (typeof onChange === 'function') onChange(exact.value);
+          pickVal(exact.value);
         } else {
           const prevOpt = findOpt(currentVal);
           input.value = prevOpt ? prevOpt.display : (currentVal || '');
+          syncClear();
         }
-      }, 140);
+      }, 150);
     });
   }
 
@@ -461,7 +784,7 @@ window.AppConsole = (function () {
         email: 'demo.admin@gmail.com'
       };
       applyAuthUi();
-      E.showToast('已進入展示主控台（管理員權限，含庫房雙帳與站間批號 WIP）', 'success');
+      E.showToast('已進入展示主控台（管理員權限，全站搜尋選單已啟用）', 'success');
       return;
     }
 
@@ -645,7 +968,7 @@ window.AppConsole = (function () {
       <div class="panel-header">
         <div>
           <h2>現場與庫房快速登錄（實名：${E.escapeHtml(S.auth.alias)}）</h2>
-          <p class="muted">完整支援🏬庫房帳與🏭現場帳雙帳流轉、站間多批號併批報工，送出後自動背景同步試算表。</p>
+          <p class="muted">所有型號、排程與製程選單皆可直接打字搜尋；支援🏬庫房帳／🏭現場帳雙帳與站間多批號併批。</p>
         </div>
       </div>
 
@@ -720,7 +1043,7 @@ window.AppConsole = (function () {
             </div>
           </div>
           <div class="form-row">
-            <label>進貨型號</label>
+            <label>進貨型號（點框可直接打字搜尋）</label>
             <select id="in-item" class="input" required>${buildItemOptionsHtml(null, itemCode, 'DUAL')}</select>
           </div>
           <div class="form-row-2">
@@ -757,6 +1080,7 @@ window.AppConsole = (function () {
         customerOrTarget: card.querySelector('#in-supplier').value,
         reason: card.querySelector('#in-note').value
       }));
+      scanAndEnhanceAllSelects(card);
       return;
     }
 
@@ -787,7 +1111,7 @@ window.AppConsole = (function () {
               <input type="date" id="tr-date" class="input" required value="${E.escapeHtml(txDate)}" />
             </div>
             <div>
-              <label>調撥型號</label>
+              <label>調撥型號（可打字搜尋）</label>
               <select id="tr-item" class="input" required></select>
             </div>
           </div>
@@ -881,6 +1205,7 @@ window.AppConsole = (function () {
 
       refreshTransferUI(false);
       card.querySelector('#form-transfer').addEventListener('submit', handleTransferSubmit);
+      scanAndEnhanceAllSelects(card);
       return;
     }
 
@@ -912,11 +1237,11 @@ window.AppConsole = (function () {
             </div>
           </div>
           <div class="form-row">
-            <label>關聯出貨排程（選填，送出後自動累加已出貨數）</label>
+            <label>關聯出貨排程（選填，可打字搜尋；送出後自動累加已出貨數）</label>
             <select id="out-sched" class="input">${schedOpts}</select>
           </div>
           <div class="form-row">
-            <label>出貨型號（成品或半成品）</label>
+            <label>出貨型號（可打字搜尋）</label>
             <select id="out-item" class="input" required></select>
           </div>
           <div class="form-row-2">
@@ -974,6 +1299,7 @@ window.AppConsole = (function () {
       });
       refreshOutLots(false);
       card.querySelector('#form-outbound').addEventListener('submit', handleOutboundSubmit);
+      scanAndEnhanceAllSelects(card);
       return;
     }
 
@@ -998,7 +1324,7 @@ window.AppConsole = (function () {
             </div>
           </div>
           <div class="form-row">
-            <label>料號</label>
+            <label>料號（可打字搜尋）</label>
             <select id="adj-item" class="input" required>${buildItemOptionsHtml(null, initItem, 'DUAL')}</select>
           </div>
           <div class="form-row-2">
@@ -1018,6 +1344,7 @@ window.AppConsole = (function () {
           <button type="submit" class="btn btn-warning btn-lg btn-block">⚖️ 確認寫入盤點調整單</button>
         </form>`;
       card.querySelector('#form-adjust').addEventListener('submit', handleAdjustSubmit);
+      scanAndEnhanceAllSelects(card);
       return;
     }
 
@@ -1040,7 +1367,7 @@ window.AppConsole = (function () {
             <input type="date" id="wk-date" class="input" required value="${E.escapeHtml(txDate)}" />
           </div>
           <div>
-            <label>生產型號（已建 BOM）</label>
+            <label>生產型號（已建 BOM，可打字搜尋）</label>
             <select id="wk-item" class="input" required>
               ${bomCodes.map(c => `<option value="${E.escapeHtml(c)}" ${c === initItem ? 'selected' : ''}>${E.escapeHtml(c)} — ${E.escapeHtml((S.items[c] && S.items[c].name) || '')}</option>`).join('')}
             </select>
@@ -1048,7 +1375,7 @@ window.AppConsole = (function () {
         </div>
 
         <div class="form-row">
-          <label>執行製程站別</label>
+          <label>執行製程站別（可打字搜尋）</label>
           <select id="wk-step" class="input" required></select>
           <div id="wk-step-info" class="muted" style="margin-top:6px;"></div>
         </div>
@@ -1390,6 +1717,7 @@ window.AppConsole = (function () {
       lotNo: lotInp.value,
       reason: card.querySelector('#wk-note').value
     }));
+    scanAndEnhanceAllSelects(card);
   }
 
   function attachDraftAutoSave(container, getter) {
@@ -1890,22 +2218,30 @@ window.AppConsole = (function () {
     }
   }
 
-  /* ==================== 5. 積木式多階製程 BOM 編輯器（含搜尋選單＋下方卡片直編刪） ==================== */
-  function enhancePublicBomCards() {
+  /* ==================== 5. 積木式多階製程 BOM 編輯器（含搜尋選單＋下方卡片穩定直編刪） ==================== */
+  function injectBomCardButtons() {
     const box = document.getElementById('public-bom-viewer');
     if (!box) return;
+
     if (!S.auth.isAuthorized || S.auth.role !== 'admin') {
       box.querySelectorAll('.bom-card-admin-bar').forEach(el => el.remove());
       return;
     }
 
-    const keys = Object.keys(S.boms || {}).sort();
-    const cards = box.querySelectorAll(':scope > .card');
-    if (cards.length !== keys.length) return;
+    const bomKeys = Object.keys(S.boms || {}).sort();
+    const cards = Array.from(box.children).filter(el => el.classList && el.classList.contains('card'));
 
     cards.forEach((card, idx) => {
-      const outCode = keys[idx];
       if (card.querySelector('.bom-card-admin-bar')) return;
+
+      const h3 = card.querySelector('h3');
+      let outCode = '';
+      if (h3) {
+        const candidate = h3.textContent.trim().split(' — ')[0].trim();
+        if (S.boms && S.boms[candidate]) outCode = candidate;
+      }
+      if (!outCode) outCode = bomKeys[idx];
+      if (!outCode || !S.boms[outCode]) return;
 
       const bar = document.createElement('div');
       bar.className = 'bom-card-admin-bar';
@@ -1922,6 +2258,21 @@ window.AppConsole = (function () {
       bar.querySelector('[data-card-del-bom]').addEventListener('click', () => handleBomDelete(outCode));
       card.appendChild(bar);
     });
+  }
+
+  function enhancePublicBomCards() {
+    const box = document.getElementById('public-bom-viewer');
+    if (!box) return;
+
+    if (!CState.bomObserver) {
+      CState.bomObserver = new MutationObserver(() => {
+        if (S.auth.isAuthorized && S.auth.role === 'admin') {
+          injectBomCardButtons();
+        }
+      });
+      CState.bomObserver.observe(box, { childList: true });
+    }
+    injectBomCardButtons();
   }
 
   function renderBomEditorContainer() {
@@ -2103,7 +2454,7 @@ window.AppConsole = (function () {
 
                 <div class="form-row-2" style="grid-template-columns: 1.4fr 1fr;">
                   <div>
-                    <label>標準製程名稱</label>
+                    <label>標準製程名稱（可打字搜尋）</label>
                     <select class="input st-proc" data-sidx="${sIdx}">
                       ${procNames.map(p => `<option value="${E.escapeHtml(p)}" ${p === st.processName ? 'selected' : ''}>${E.escapeHtml(p)}</option>`).join('')}
                     </select>
@@ -2206,6 +2557,7 @@ window.AppConsole = (function () {
     const delBtn = body.querySelector('#btn-bom-delete-cur');
     if (delBtn) delBtn.addEventListener('click', () => handleBomDelete(draft.outCode));
 
+    scanAndEnhanceAllSelects(body);
     renderBomLivePreview();
   }
 
@@ -2787,7 +3139,7 @@ window.AppConsole = (function () {
         <form id="form-add-sched">
           <div class="form-row-2" style="grid-template-columns: repeat(4, 1fr);">
             <div>
-              <label>出貨型號</label>
+              <label>出貨型號（可打字搜尋）</label>
               <select id="sc-item" class="input" required>${buildItemOptionsHtml(['FG', 'SEMI'], '', 'DUAL')}</select>
             </div>
             <div>
@@ -2870,6 +3222,8 @@ window.AppConsole = (function () {
         renderAdminPanel();
       });
     });
+
+    scanAndEnhanceAllSelects(box);
   }
 
   function renderAdminWhitelist(box) {
@@ -2989,6 +3343,8 @@ window.AppConsole = (function () {
 
     injectConsoleStyles();
     ensureFirebaseRefs();
+    startGlobalSelectEnhancer(); // 免登入即啟用，涵蓋 What-if 與全站所有選單
+    enhancePublicBomCards();
 
     const loginBtn = document.getElementById('btn-login-console');
     const logoutBtn = document.getElementById('btn-logout-console');
@@ -3003,6 +3359,7 @@ window.AppConsole = (function () {
     }
 
     E.registerConsoleHook(() => {
+      scanAndEnhanceAllSelects(document);
       if (!S.auth.isAuthorized) return;
       renderLedgerTableBody();
       if (S.auth.role === 'admin') {
