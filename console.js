@@ -1,13 +1,13 @@
 /**
- * 現場物料與多階製程管理系統 - 主控台、雙帳現場表單與 BOM 編輯器 (v2.1 完整版: console.js)
+ * 現場物料與多階製程管理系統 - 主控台、雙帳現場表單與 BOM 編輯器 (完整修復版: console.js)
  * ----------------------------------------------------------------------
- * 搭配 v2.1 版 database.rules.json、Code.gs、engine.js，免修改 index.html 與 style.css。
- * 核心功能：
- * 1. Gmail 白名單登入驗證與權限分級（含展示模式免金鑰試玩）。
- * 2. 雙帳現場登錄：進貨（入庫房/現場）、庫房調撥（庫房發料➔現場 / 現場完工➔庫房含訂單或無訂單備庫）、
- *    每日製程報工（站間批號級 WIP 併批拆分、重工防二次扣料、完工直入庫房）、出貨（庫房/現場）、盤點調整。
- * 3. 不可變流水帳與沖銷作廢：含「含報廢單 / 盤點調整單」快捷篩選、連鎖作廢警示、完整回補 WIP 批號。
- * 4. 積木式多階製程 BOM 編輯器：3 種快速範本、即時遞迴展階、循環參照與 WIP 殘留防護鎖。
+ * 搭配 database.rules.json、Code.gs、engine.js，免修改 index.html 與 style.css。
+ * 包含功能：
+ * 1. Gmail 白名單登入驗證與權限分級（支援展示模式免金鑰試玩）。
+ * 2. 雙帳現場登錄：外部進貨（入庫房/現場）、庫房調撥（庫房發料➔現場 / 現場完工➔庫房含訂單或無訂單備庫）、
+ *    每日製程報工（批號級 WIP 併批、混批材料、重工防二次扣料、完工直入庫房）、正式出貨、盤點調整。
+ * 3. 不可變流水帳與沖銷作廢：含報廢/盤點快捷篩選、連鎖作廢警示、完整回補 WIP 批號。
+ * 4. 積木式多階製程 BOM 編輯器：投入材料與配方支援即時關鍵字搜尋，下方每張 BOM 卡片可直接修改與刪除。
  * 5. 管理員料號全生命週期管理：新增雙帳期初、編輯規格、型號代碼原子更名遷移、停用封存與安全硬刪。
  */
 
@@ -26,15 +26,16 @@ window.AppConsole = (function () {
     replacesTxId: null,
     ledgerSearch: '',
     ledgerStatus: 'ALL',  // ALL | ACTIVE | SCRAP | ADJUST | TRANSFER | VOIDED | REVERSAL
-    adminSubTab: 'items', // schedules | items | whitelist | audit
+    adminSubTab: 'items', // items | schedules | whitelist | audit
     whitelist: {},
     auditLogs: {},
     bomEditorOpen: false,
     bomDraft: null,
+    selectedBomPickCode: '',
     listenersAttached: false
   };
 
-  /* ==================== 0. 注入主控台專屬樣式（免修改 style.css） ==================== */
+  /* ==================== 0. 注入主控台與搜尋選單專屬樣式 ==================== */
   function injectConsoleStyles() {
     if (document.getElementById('console-injected-styles')) return;
     const style = document.createElement('style');
@@ -85,7 +86,28 @@ window.AppConsole = (function () {
       .mat-alloc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
       .lot-split-row { display: grid; grid-template-columns: 1fr 110px auto; gap: 8px; margin-bottom: 6px; align-items: center; }
 
-      /* BOM 積木編輯器 */
+      /* 即時關鍵字搜尋選單 (Searchable ComboBox) */
+      .wms-combo { position: relative; width: 100%; }
+      .wms-combo-input { padding-right: 28px; cursor: text; }
+      .wms-combo-arrow {
+        position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+        color: var(--muted); font-size: 0.75rem; pointer-events: none;
+      }
+      .wms-combo-menu {
+        position: absolute; left: 0; right: 0; top: calc(100% + 4px);
+        background: #fff; border: 1px solid #93c5fd; border-radius: 10px;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+        max-height: 240px; overflow-y: auto; z-index: 120;
+      }
+      .wms-combo-opt {
+        padding: 8px 12px; cursor: pointer; border-bottom: 1px solid #f1f5f9;
+        display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.88rem;
+      }
+      .wms-combo-opt:last-child { border-bottom: none; }
+      .wms-combo-opt:hover, .wms-combo-opt.selected { background: #eff6ff; color: #1e3a8a; }
+      .wms-combo-empty { padding: 10px 12px; color: var(--muted); font-size: 0.84rem; text-align: center; }
+
+      /* BOM 積木編輯器與卡片管理列 */
       .bom-studio { margin-bottom: 18px; border: 2px solid #93c5fd; }
       .bom-studio-grid { display: grid; grid-template-columns: 1.35fr 0.85fr; gap: 16px; margin-top: 12px; }
       @media (max-width: 960px) { .bom-studio-grid { grid-template-columns: 1fr; } }
@@ -101,6 +123,10 @@ window.AppConsole = (function () {
         position: sticky; top: 14px;
       }
       .preview-tree-item { border-left: 2px solid var(--primary); padding-left: 10px; margin: 6px 0 6px 8px; font-size: 0.86rem; }
+      .bom-card-admin-bar {
+        display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap;
+        margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border);
+      }
 
       /* 流水帳作廢列 */
       tr.tx-voided td { text-decoration: line-through; color: var(--muted); background: #f8fafc; opacity: 0.72; }
@@ -136,6 +162,98 @@ window.AppConsole = (function () {
       }
     `;
     document.head.appendChild(style);
+  }
+
+  /* ==================== 通用即時搜尋選單元件 (mountSearchCombo) ==================== */
+  function mountSearchCombo(container, { options = [], value = '', placeholder = '🔍 輸入關鍵字搜尋...', onChange = null }) {
+    if (!container) return;
+    let currentVal = value || '';
+    const findOpt = (v) => options.find(o => o.value === v);
+
+    container.innerHTML = `
+      <div class="wms-combo">
+        <input type="text" class="input wms-combo-input" placeholder="${E.escapeHtml(placeholder)}" autocomplete="off" />
+        <span class="wms-combo-arrow">▼</span>
+        <div class="wms-combo-menu hidden"></div>
+      </div>`;
+
+    const input = container.querySelector('.wms-combo-input');
+    const menu = container.querySelector('.wms-combo-menu');
+
+    const initialOpt = findOpt(currentVal);
+    if (initialOpt) {
+      input.value = initialOpt.display;
+    } else if (currentVal) {
+      input.value = currentVal;
+    }
+
+    const renderMenu = (filterText) => {
+      const kw = String(filterText || '').trim().toLowerCase();
+      const matched = kw
+        ? options.filter(o => (o.searchText || `${o.value} ${o.display}`).toLowerCase().includes(kw))
+        : options;
+
+      if (matched.length === 0) {
+        menu.innerHTML = `<div class="wms-combo-empty">查無符合「${E.escapeHtml(filterText)}」的料號</div>`;
+      } else {
+        menu.innerHTML = matched.slice(0, 80).map(o => `
+          <div class="wms-combo-opt ${o.value === currentVal ? 'selected' : ''}" data-val="${E.escapeHtml(o.value)}">
+            <span><strong>${E.escapeHtml(o.value)}</strong>${o.name && o.name !== o.value ? ` — ${E.escapeHtml(o.name)}` : ''}</span>
+            ${o.badge ? `<span class="badge ${o.badgeCls || 'badge-raw'}">${E.escapeHtml(o.badge)}</span>` : ''}
+          </div>`).join('');
+
+        menu.querySelectorAll('.wms-combo-opt').forEach(item => {
+          item.addEventListener('mousedown', e => {
+            e.preventDefault();
+            const pickedVal = item.dataset.val;
+            const pickedOpt = findOpt(pickedVal);
+            currentVal = pickedVal;
+            input.value = pickedOpt ? pickedOpt.display : pickedVal;
+            menu.classList.add('hidden');
+            if (typeof onChange === 'function') onChange(pickedVal);
+          });
+        });
+      }
+      menu.classList.remove('hidden');
+    };
+
+    input.addEventListener('focus', () => {
+      const curOpt = findOpt(currentVal);
+      // 若框內顯示的是已選中的完整名稱，聚焦時先展示完整清單並全選文字方便直接打字搜尋
+      if (curOpt && input.value === curOpt.display) {
+        input.select();
+        renderMenu('');
+      } else {
+        renderMenu(input.value);
+      }
+    });
+
+    input.addEventListener('click', () => {
+      if (menu.classList.contains('hidden')) {
+        const curOpt = findOpt(currentVal);
+        renderMenu(curOpt && input.value === curOpt.display ? '' : input.value);
+      }
+    });
+
+    input.addEventListener('input', () => {
+      renderMenu(input.value);
+    });
+
+    input.addEventListener('blur', () => {
+      setTimeout(() => {
+        menu.classList.add('hidden');
+        const typed = input.value.trim();
+        const exact = options.find(o => o.value.toLowerCase() === typed.toLowerCase() || o.display === typed);
+        if (exact) {
+          currentVal = exact.value;
+          input.value = exact.display;
+          if (typeof onChange === 'function') onChange(exact.value);
+        } else {
+          const prevOpt = findOpt(currentVal);
+          input.value = prevOpt ? prevOpt.display : (currentVal || '');
+        }
+      }, 140);
+    });
   }
 
   /* ==================== 工具函式與通用 Modal ==================== */
@@ -243,6 +361,8 @@ window.AppConsole = (function () {
     if (isAuth) {
       mountConsolePanels();
       attachPrivateListeners();
+    } else {
+      enhancePublicBomCards();
     }
   }
 
@@ -419,12 +539,14 @@ window.AppConsole = (function () {
       renderLedgerPanel();
       if (S.auth.role === 'admin') {
         renderBomEditorContainer();
+        enhancePublicBomCards();
         renderAdminPanel();
       }
     } else {
       renderLedgerTableBody();
       if (S.auth.role === 'admin') {
         renderBomEditorContainer();
+        enhancePublicBomCards();
         renderAdminPanel();
       }
     }
@@ -577,7 +699,7 @@ window.AppConsole = (function () {
     const txDate = (draft && draft.txDate) || E.todayStr();
     const activeCodes = Object.keys(S.items || {}).filter(c => !S.items[c].archived).sort();
 
-    /* -------------------- A. 外部進貨 (預設進庫房，可選直送現場) -------------------- */
+    /* -------------------- A. 外部進貨 -------------------- */
     if (CState.fieldType === 'INBOUND') {
       const itemCode = (draft && draft.itemCode) || activeCodes[0] || '';
       const loc = (draft && draft.location) || 'WH';
@@ -638,7 +760,7 @@ window.AppConsole = (function () {
       return;
     }
 
-    /* -------------------- B. 庫房調撥 / 現場完工入庫房 (TRANSFER) -------------------- */
+    /* -------------------- B. 庫房調撥 / 現場完工入庫房 -------------------- */
     if (CState.fieldType === 'TRANSFER') {
       const initDir = (draft && draft.transferDir) || 'WH_TO_FLOOR';
       const initItem = (draft && draft.itemCode) || activeCodes[0] || '';
@@ -704,7 +826,7 @@ window.AppConsole = (function () {
 
           <div class="form-row">
             <label>備註／交接說明</label>
-            <input type="text" id="tr-note" class="input" value="${E.escapeHtml((draft && draft.reason) || '')}" placeholder="選填，例如 發料給研磨組 / 成品檢驗合格入庫" />
+            <input type="text" id="tr-note" class="input" value="${E.escapeHtml((draft && draft.reason) || '')}" placeholder="選填" />
           </div>
           <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-tr-submit">🔄 確認執行調撥入帳</button>
         </form>`;
@@ -762,7 +884,7 @@ window.AppConsole = (function () {
       return;
     }
 
-    /* -------------------- C. 正式出貨 (預設庫房出，可選現場直出) -------------------- */
+    /* -------------------- C. 正式出貨 -------------------- */
     if (CState.fieldType === 'OUTBOUND') {
       const openScheds = Object.values(S.schedules || {}).filter(s => s && s.status !== 'CLOSED' && (Number(s.qty) - (Number(s.shippedQty) || 0)) > 0);
       const schedOpts = `<option value="">（不綁定排程，直接出貨／移轉）</option>` + openScheds.map(s => {
@@ -855,7 +977,7 @@ window.AppConsole = (function () {
       return;
     }
 
-    /* -------------------- D. 盤點差異調整 (支援庫房帳與現場帳) -------------------- */
+    /* -------------------- D. 盤點差異調整 -------------------- */
     if (CState.fieldType === 'ADJUST') {
       const initLoc = (draft && draft.location) || 'FLOOR';
       const initItem = (draft && draft.itemCode) || activeCodes[0] || '';
@@ -899,7 +1021,7 @@ window.AppConsole = (function () {
       return;
     }
 
-    /* -------------------- E. 每日製程報工（批號級 WIP 併批 ＋ 完工可直入庫房） -------------------- */
+    /* -------------------- E. 每日製程報工 -------------------- */
     const bomCodes = Object.keys(S.boms || {}).filter(c => S.items[c] && (!S.items[c].archived || (draft && draft.itemCode === c))).sort();
     if (bomCodes.length === 0) {
       card.innerHTML = `<div class="empty-state">尚未建立任何製程 BOM 配方。請由管理員至「🧩 製程 BOM」建立配方後再進行報工。</div>`;
@@ -954,13 +1076,9 @@ window.AppConsole = (function () {
           </div>
         </div>
 
-        <!-- 前站 WIP / 待重工池 批號拆分區 -->
         <div id="wk-prev-wip-box"></div>
-
-        <!-- 本站投入現場原料 / 半成品批號拆分區 -->
         <div id="wk-materials-box"></div>
 
-        <!-- 最終完工站可選直入庫房（有訂單或無訂單備庫） -->
         <div id="wk-final-dest-box" class="hidden" style="margin-bottom:12px;">
           <div class="info-callout" style="margin-bottom:8px;">
             🏁 <strong>此為最終完工站</strong>：可選擇良品暫放現場，或直接送進庫房帳。
@@ -1086,7 +1204,6 @@ window.AppConsole = (function () {
       const reworkVal = isRework ? 0 : (Number(reworkInp.value) || 0);
       const totalProcessed = E.roundQty(goodVal + scrapVal + reworkVal);
 
-      /* --- 1. 站間批號級 WIP（或待重工池）消耗分配區 --- */
       const wipBox = card.querySelector('#wk-prev-wip-box');
       const needWipConsumption = isRework || Boolean(prevSt);
       if (!needWipConsumption) {
@@ -1157,7 +1274,6 @@ window.AppConsole = (function () {
         });
       }
 
-      /* --- 2. 本站投入現場材料（含多批號混批組裝） --- */
       const matBox = card.querySelector('#wk-materials-box');
       if (isRework || !Array.isArray(st.inputs) || st.inputs.length === 0) {
         matBox.innerHTML = isRework
@@ -1315,21 +1431,15 @@ window.AppConsole = (function () {
     e.preventDefault();
     const loc = document.getElementById('in-loc').value;
     const tx = {
-      txId: genId('IN'),
-      txType: 'INBOUND',
-      location: loc,
-      status: 'ACTIVE',
+      txId: genId('IN'), txType: 'INBOUND', location: loc, status: 'ACTIVE',
       txDate: document.getElementById('in-date').value,
       itemCode: document.getElementById('in-item').value,
       goodQty: E.roundQty(document.getElementById('in-qty').value),
-      scrapQty: 0,
-      reworkQty: 0,
+      scrapQty: 0, reworkQty: 0,
       lotNo: document.getElementById('in-lot').value.trim(),
       consumedLots: []
     };
-    if (!tx.itemCode || tx.goodQty <= 0 || !tx.lotNo) {
-      return E.showToast('請填寫型號、正數進貨量與原料批號', 'error');
-    }
+    if (!tx.itemCode || tx.goodQty <= 0 || !tx.lotNo) return E.showToast('請填寫型號、正數進貨量與原料批號', 'error');
     try {
       await submitStandardTx(tx, {
         customerOrTarget: document.getElementById('in-supplier').value.trim(),
@@ -1351,33 +1461,22 @@ window.AppConsole = (function () {
       : '';
 
     const tx = {
-      txId: genId('TR'),
-      txType: 'TRANSFER',
-      transferDir: dir,
-      location: dir === 'WH_TO_FLOOR' ? 'FLOOR' : 'WH',
-      status: 'ACTIVE',
+      txId: genId('TR'), txType: 'TRANSFER', transferDir: dir,
+      location: dir === 'WH_TO_FLOOR' ? 'FLOOR' : 'WH', status: 'ACTIVE',
       txDate: document.getElementById('tr-date').value,
       itemCode: document.getElementById('tr-item').value,
       goodQty: E.roundQty(document.getElementById('tr-qty').value),
-      scrapQty: 0,
-      reworkQty: 0,
+      scrapQty: 0, reworkQty: 0,
       lotNo: document.getElementById('tr-lot').value.trim(),
-      schedId,
-      orderTag,
-      consumedLots: []
+      schedId, orderTag, consumedLots: []
     };
-    if (!tx.itemCode || tx.goodQty <= 0 || !tx.lotNo) {
-      return E.showToast('請填寫調撥型號、批號與大於 0 的數量', 'error');
-    }
+    if (!tx.itemCode || tx.goodQty <= 0 || !tx.lotNo) return E.showToast('請填寫調撥型號、批號與大於 0 的數量', 'error');
     try {
       await submitStandardTx(tx, {
         customerOrTarget: dir === 'WH_TO_FLOOR' ? '現場產線' : `庫房(${orderTag})`,
         reason: document.getElementById('tr-note').value.trim() || orderTag
       });
-      E.showToast(
-        dir === 'WH_TO_FLOOR' ? `庫房發料 ${tx.txId} 已撥入現場！` : `現場入庫 ${tx.txId} 已送進庫房（${orderTag}）！`,
-        'success'
-      );
+      E.showToast(dir === 'WH_TO_FLOOR' ? `庫房發料 ${tx.txId} 已撥入現場！` : `現場入庫 ${tx.txId} 已送進庫房（${orderTag}）！`, 'success');
       renderFieldPanel();
     } catch (err) {
       E.showToast('調撥失敗：' + err.message, 'error');
@@ -1389,22 +1488,15 @@ window.AppConsole = (function () {
     const loc = document.getElementById('out-loc').value;
     const schedId = document.getElementById('out-sched').value;
     const tx = {
-      txId: genId('OUT'),
-      txType: 'OUTBOUND',
-      location: loc,
-      status: 'ACTIVE',
+      txId: genId('OUT'), txType: 'OUTBOUND', location: loc, status: 'ACTIVE',
       txDate: document.getElementById('out-date').value,
       itemCode: document.getElementById('out-item').value,
       goodQty: E.roundQty(document.getElementById('out-qty').value),
-      scrapQty: 0,
-      reworkQty: 0,
+      scrapQty: 0, reworkQty: 0,
       lotNo: document.getElementById('out-lot').value.trim(),
-      schedId: schedId || '',
-      consumedLots: []
+      schedId: schedId || '', consumedLots: []
     };
-    if (!tx.itemCode || tx.goodQty <= 0 || !tx.lotNo) {
-      return E.showToast('請填寫出貨型號、數量與批號', 'error');
-    }
+    if (!tx.itemCode || tx.goodQty <= 0 || !tx.lotNo) return E.showToast('請填寫出貨型號、數量與批號', 'error');
 
     const extraUpdates = {};
     if (schedId && S.schedules[schedId]) {
@@ -1435,15 +1527,10 @@ window.AppConsole = (function () {
     if (!qty || !reason) return E.showToast('調整數量不可為 0 且必須填寫原因', 'error');
 
     const tx = {
-      txId: genId('ADJ'),
-      txType: 'ADJUST',
-      location: loc,
-      status: 'ACTIVE',
+      txId: genId('ADJ'), txType: 'ADJUST', location: loc, status: 'ACTIVE',
       txDate: document.getElementById('adj-date').value,
       itemCode: document.getElementById('adj-item').value,
-      goodQty: qty,
-      scrapQty: 0,
-      reworkQty: 0,
+      goodQty: qty, scrapQty: 0, reworkQty: 0,
       lotNo: document.getElementById('adj-lot').value.trim(),
       consumedLots: []
     };
@@ -1470,7 +1557,6 @@ window.AppConsole = (function () {
     if (goodQty + scrapQty + reworkQty <= 0) return E.showToast('良品、報廢或待重工數至少需有一項大於 0', 'error');
     if (!lotNo) return E.showToast('請填寫生產／產出批號', 'error');
 
-    // 1. 收集前站 WIP / 待重工池批號拆分
     const consumedWipLots = [];
     document.querySelectorAll('#wk-prev-wip-box .lot-split-row').forEach(r => {
       const lNo = r.querySelector('.split-lot').value.trim();
@@ -1478,7 +1564,6 @@ window.AppConsole = (function () {
       if (q > 0 && lNo) consumedWipLots.push({ lotNo: lNo, qty: q });
     });
 
-    // 2. 收集投入現場原料／半成品混批明細
     const consumedLots = [];
     if (!isRework) {
       const matCards = document.querySelectorAll('#wk-materials-box .mat-alloc-card');
@@ -1501,26 +1586,12 @@ window.AppConsole = (function () {
     const orderTag = (isFinal && destLoc === 'WH') ? (whSchedId ? `綁定訂單 ${whSchedId}` : '無訂單備庫') : '';
 
     const tx = {
-      txId: genId('WK'),
-      txType: 'WORKLOG',
-      location: destLoc,
-      status: 'ACTIVE',
+      txId: genId('WK'), txType: 'WORKLOG', location: destLoc, status: 'ACTIVE',
       txDate: document.getElementById('wk-date').value,
-      itemCode: outCode,
-      stepSeq: Number(st.seq),
-      prevStepSeq: prevSt ? Number(prevSt.seq) : null,
-      processName: st.processName,
-      isFinalStep: isFinal,
-      isRework: isRework,
-      goodQty,
-      scrapQty,
-      reworkQty,
-      lotNo,
-      schedId: whSchedId,
-      orderTag,
-      consumedLots,
-      consumedWipLots,
-      bomVersion: (bom && bom.version) || 1
+      itemCode: outCode, stepSeq: Number(st.seq), prevStepSeq: prevSt ? Number(prevSt.seq) : null,
+      processName: st.processName, isFinalStep: isFinal, isRework,
+      goodQty, scrapQty, reworkQty, lotNo, schedId: whSchedId, orderTag,
+      consumedLots, consumedWipLots, bomVersion: (bom && bom.version) || 1
     };
 
     try {
@@ -1557,7 +1628,7 @@ window.AppConsole = (function () {
       <div class="panel-header">
         <div>
           <h2>不可變交易流水帳與作廢沖銷</h2>
-          <p class="muted">報廢數或盤點單打錯？點上方快捷篩選秒找單據，按「作廢」或「作廢重填」即自動沖銷並回補庫房／現場／WIP 批號餘量。</p>
+          <p class="muted">報廢數或盤點單打錯？點上方快捷篩選秒找單據，按「作廢取消」或「作廢重填」即自動沖銷並回補庫房／現場／WIP 批號餘量。</p>
         </div>
       </div>
 
@@ -1718,9 +1789,7 @@ window.AppConsole = (function () {
 
   async function executeVoidFlow(origTxId, isRefill) {
     const orig = S.transactions[origTxId];
-    if (!orig || orig.status !== 'ACTIVE' || orig.txType === 'REVERSAL') {
-      return E.showToast('該筆單據不可作廢', 'error');
-    }
+    if (!orig || orig.status !== 'ACTIVE' || orig.txType === 'REVERSAL') return E.showToast('該筆單據不可作廢', 'error');
 
     const downstreamUsed = checkDownstreamConsumption(orig);
     let warningHtml = '';
@@ -1748,22 +1817,12 @@ window.AppConsole = (function () {
     const qRevId = genId('QR');
 
     const revTx = {
-      txId: revTxId,
-      txType: 'REVERSAL',
-      reversalOfType: orig.txType,
-      refTxId: orig.txId,
-      location: orig.location || 'FLOOR',
-      transferDir: orig.transferDir || '',
-      schedId: orig.schedId || '',
-      orderTag: orig.orderTag || '',
-      status: 'ACTIVE',
-      txDate: E.todayStr(),
-      itemCode: orig.itemCode,
-      stepSeq: orig.stepSeq || null,
-      prevStepSeq: orig.prevStepSeq || null,
-      processName: orig.processName || '',
-      isFinalStep: Boolean(orig.isFinalStep),
-      isRework: Boolean(orig.isRework),
+      txId: revTxId, txType: 'REVERSAL', reversalOfType: orig.txType, refTxId: orig.txId,
+      location: orig.location || 'FLOOR', transferDir: orig.transferDir || '',
+      schedId: orig.schedId || '', orderTag: orig.orderTag || '',
+      status: 'ACTIVE', txDate: E.todayStr(), itemCode: orig.itemCode,
+      stepSeq: orig.stepSeq || null, prevStepSeq: orig.prevStepSeq || null,
+      processName: orig.processName || '', isFinalStep: Boolean(orig.isFinalStep), isRework: Boolean(orig.isRework),
       goodQty: E.roundQty(-(Number(orig.goodQty) || 0)),
       scrapQty: E.roundQty(-(Number(orig.scrapQty) || 0)),
       reworkQty: E.roundQty(-(Number(orig.reworkQty) || 0)),
@@ -1774,8 +1833,7 @@ window.AppConsole = (function () {
       consumedWipLots: Array.isArray(orig.consumedWipLots)
         ? orig.consumedWipLots.map(w => ({ lotNo: w.lotNo, qty: E.roundQty(-(Number(w.qty) || 0)) }))
         : [],
-      operatorAlias: S.auth.alias,
-      createdAt: ts
+      operatorAlias: S.auth.alias, createdAt: ts
     };
 
     const updates = {
@@ -1819,20 +1877,11 @@ window.AppConsole = (function () {
         CState.replacesTxId = orig.txId;
         E.setActiveTab('field');
         renderFieldPanel({
-          txDate: orig.txDate,
-          location: orig.location || 'FLOOR',
-          transferDir: orig.transferDir || 'WH_TO_FLOOR',
-          itemCode: orig.itemCode,
-          stepSeq: orig.stepSeq,
-          isRework: orig.isRework,
-          goodQty: orig.goodQty,
-          scrapQty: orig.scrapQty,
-          reworkQty: orig.reworkQty,
-          lotNo: orig.lotNo,
-          schedId: orig.schedId,
-          orderTag: orig.orderTag,
-          consumedLots: orig.consumedLots,
-          consumedWipLots: orig.consumedWipLots,
+          txDate: orig.txDate, location: orig.location || 'FLOOR', transferDir: orig.transferDir || 'WH_TO_FLOOR',
+          itemCode: orig.itemCode, stepSeq: orig.stepSeq, isRework: orig.isRework,
+          goodQty: orig.goodQty, scrapQty: orig.scrapQty, reworkQty: orig.reworkQty,
+          lotNo: orig.lotNo, schedId: orig.schedId, orderTag: orig.orderTag,
+          consumedLots: orig.consumedLots, consumedWipLots: orig.consumedWipLots,
           reason: `更正重填原單 ${orig.txId}`
         });
       }
@@ -1841,7 +1890,40 @@ window.AppConsole = (function () {
     }
   }
 
-  /* ==================== 5. 積木式多階製程 BOM 編輯器 ==================== */
+  /* ==================== 5. 積木式多階製程 BOM 編輯器（含搜尋選單＋下方卡片直編刪） ==================== */
+  function enhancePublicBomCards() {
+    const box = document.getElementById('public-bom-viewer');
+    if (!box) return;
+    if (!S.auth.isAuthorized || S.auth.role !== 'admin') {
+      box.querySelectorAll('.bom-card-admin-bar').forEach(el => el.remove());
+      return;
+    }
+
+    const keys = Object.keys(S.boms || {}).sort();
+    const cards = box.querySelectorAll(':scope > .card');
+    if (cards.length !== keys.length) return;
+
+    cards.forEach((card, idx) => {
+      const outCode = keys[idx];
+      if (card.querySelector('.bom-card-admin-bar')) return;
+
+      const bar = document.createElement('div');
+      bar.className = 'bom-card-admin-bar';
+      bar.innerHTML = `
+        <button type="button" class="btn btn-outline btn-sm" data-card-edit-bom="${E.escapeHtml(outCode)}">✏️ 修改此配方</button>
+        <button type="button" class="btn btn-danger btn-sm" data-card-del-bom="${E.escapeHtml(outCode)}">🗑️ 刪除此配方</button>
+      `;
+      bar.querySelector('[data-card-edit-bom]').addEventListener('click', () => {
+        CState.selectedBomPickCode = outCode;
+        openBomDraftFor(outCode);
+        const studio = document.getElementById('console-bom-mount');
+        if (studio) studio.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      bar.querySelector('[data-card-del-bom]').addEventListener('click', () => handleBomDelete(outCode));
+      card.appendChild(bar);
+    });
+  }
+
   function renderBomEditorContainer() {
     const mount = document.getElementById('console-bom-mount');
     if (!mount || S.auth.role !== 'admin') return;
@@ -1851,28 +1933,51 @@ window.AppConsole = (function () {
       return;
     }
 
-    const producibleCodes = Object.keys(S.items || {}).sort().filter(c => S.items[c].type !== 'RAW' && !S.items[c].archived);
+    const codeSet = new Set([
+      ...Object.keys(S.boms || {}),
+      ...Object.keys(S.items || {}).filter(c => S.items[c] && S.items[c].type !== 'RAW' && !S.items[c].archived)
+    ]);
+    const pickCodes = Array.from(codeSet).sort();
+
+    const pickerOptions = pickCodes.map(c => {
+      const it = S.items[c];
+      const name = (it && it.name) || '';
+      const hasBom = Boolean(S.boms[c]);
+      const badge = hasBom ? '已建BOM' : (it ? it.type : '未建檔');
+      return {
+        value: c,
+        name,
+        display: `${c}${name && name !== c ? ' — ' + name : ''} (${hasBom ? '已建BOM' : '尚未建檔'})`,
+        badge,
+        badgeCls: hasBom ? 'badge-green' : 'badge-raw',
+        searchText: `${c} ${name} ${badge} ${hasBom ? '已建' : '未建'}`.toLowerCase()
+      };
+    });
 
     mount.innerHTML = `
       <div class="card bom-studio">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
           <div>
             <h3 style="margin:0;">🧩 管理員積木式「多階製程 BOM 編輯器」</h3>
-            <div class="muted">本編輯器為 BOM 唯一主檔；存檔自動觸發循環參照防呆、WIP 殘留檢查並背景鏡像回試算表。</div>
+            <div class="muted">輸入關鍵字可快速搜尋配方與投入材料；下方每張配方卡片也可直接點「✏️ 修改」或「🗑️ 刪除」。</div>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <select id="bom-edit-selector" class="input" style="width:auto; min-width:210px;">
-              <option value="">＋ 選擇既有配方編輯，或新增配方...</option>
-              ${producibleCodes.map(c => `<option value="${E.escapeHtml(c)}">${E.escapeHtml(c)} — ${E.escapeHtml(S.items[c].name || '')} ${S.boms[c] ? '(已建BOM)' : '(尚未建檔)'}</option>`).join('')}
-            </select>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; flex:1; justify-content:flex-end; min-width:280px;">
+            <div id="bom-picker-combo" style="min-width:240px; max-width:340px; flex:1;"></div>
             <button type="button" class="btn btn-primary btn-sm" id="btn-open-bom-editor">✏️ 開啟編輯</button>
           </div>
         </div>
         <div id="bom-editor-body" class="${CState.bomEditorOpen ? '' : 'hidden'}"></div>
       </div>`;
 
+    mountSearchCombo(mount.querySelector('#bom-picker-combo'), {
+      options: pickerOptions,
+      value: CState.selectedBomPickCode,
+      placeholder: '🔍 搜尋型號以編輯或新增 BOM...',
+      onChange: (val) => { CState.selectedBomPickCode = val; }
+    });
+
     mount.querySelector('#btn-open-bom-editor').addEventListener('click', () => {
-      const code = mount.querySelector('#bom-edit-selector').value || producibleCodes[0];
+      const code = CState.selectedBomPickCode || pickCodes[0];
       if (!code) return E.showToast('請先建立至少一個半成品(SEMI)或成品(FG)料號', 'error');
       openBomDraftFor(code);
     });
@@ -1927,6 +2032,27 @@ window.AppConsole = (function () {
     renderBomEditorWorkspace();
   }
 
+  function buildMaterialSearchOptions(outCode, extraCodes = []) {
+    const codeSet = new Set([
+      ...Object.keys(S.items || {}).filter(c => c !== outCode && S.items[c] && !S.items[c].archived),
+      ...extraCodes.filter(c => c && c !== outCode)
+    ]);
+    return Array.from(codeSet).sort().map(c => {
+      const it = S.items[c];
+      const name = (it && it.name) || '';
+      const type = (it && it.type) || '未建檔';
+      const badgeCls = type === 'FG' ? 'badge-fg' : (type === 'SEMI' ? 'badge-semi' : 'badge-raw');
+      return {
+        value: c,
+        name,
+        display: `${c}${name && name !== c ? ' — ' + name : ''} (${type})`,
+        badge: type,
+        badgeCls,
+        searchText: `${c} ${name} ${type}`.toLowerCase()
+      };
+    });
+  }
+
   function renderBomEditorWorkspace() {
     const body = document.getElementById('bom-editor-body');
     const draft = CState.bomDraft;
@@ -1938,13 +2064,15 @@ window.AppConsole = (function () {
       ...draft.steps.map(s => s.processName),
       '研磨', '雷雕', '清潔', '表面處理', '組裝', '品檢包裝'
     ]));
-    const allItemCodes = Object.keys(S.items || {}).sort().filter(c => c !== draft.outCode && !S.items[c].archived);
+    const existingInputCodes = draft.steps.flatMap(st => (st.inputs || []).map(i => i.itemCode));
+    const matOptions = buildMaterialSearchOptions(draft.outCode, existingInputCodes);
+    const hasSavedBom = Boolean(S.boms[draft.outCode]);
 
     body.innerHTML = `
       <hr style="border:none; border-top:1px solid var(--border); margin:14px 0;" />
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
         <div>
-          <strong style="font-size:1.05rem;">正在編輯：${E.escapeHtml(draft.outCode)}（${E.escapeHtml((S.items[draft.outCode] && S.items[draft.outCode].name) || '')}）</strong>
+          <strong style="font-size:1.05rem;">正在編輯：${E.escapeHtml(draft.outCode)}（${E.escapeHtml((S.items[draft.outCode] && S.items[draft.outCode].name) || '尚未建料號主檔')}）</strong>
           <span class="badge badge-blue">現行版本 v${draft.version || 0}</span>
         </div>
         <div class="chip-group">
@@ -1997,16 +2125,14 @@ window.AppConsole = (function () {
 
                 <div>
                   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                    <label style="margin:0; font-size:0.82rem; font-weight:700; color:var(--muted);">本站投入材料（可掛多個半成品／原料與小數點數量）</label>
+                    <label style="margin:0; font-size:0.82rem; font-weight:700; color:var(--muted);">本站投入材料（點框即可打字搜尋料號／品名）</label>
                     <button type="button" class="btn btn-outline btn-sm" data-add-inp="${sIdx}">＋ 新增投入料</button>
                   </div>
                   ${(st.inputs || []).length === 0
                     ? `<div class="muted" style="font-size:0.82rem;">${sIdx === 0 ? '⚠️ 首站尚未指定投入材料' : '（不額外耗料，純對上一站產出加工）'}</div>`
                     : (st.inputs || []).map((inp, iIdx) => `
                         <div class="bom-inp-row">
-                          <select class="input inp-code" data-sidx="${sIdx}" data-iidx="${iIdx}">
-                            ${allItemCodes.map(c => `<option value="${E.escapeHtml(c)}" ${c === inp.itemCode ? 'selected' : ''}>${E.escapeHtml(c)} — ${E.escapeHtml(S.items[c].name || '')} (${S.items[c].type})</option>`).join('')}
-                          </select>
+                          <div class="inp-combo-slot" data-sidx="${sIdx}" data-iidx="${iIdx}" data-cur="${E.escapeHtml(inp.itemCode || '')}"></div>
                           <input type="number" class="input inp-qty" data-sidx="${sIdx}" data-iidx="${iIdx}" step="0.0001" min="0.0001" value="${inp.qtyPerUnit}" placeholder="用量" />
                           <button type="button" class="btn btn-outline btn-sm" data-del-inp="${sIdx}:${iIdx}">✕</button>
                         </div>`).join('')}
@@ -2017,12 +2143,27 @@ window.AppConsole = (function () {
           <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;">
             <button type="button" class="btn btn-outline" id="btn-bom-add-step">＋ 新增下一道製程站</button>
             <button type="button" class="btn btn-success" id="btn-bom-save">💾 執行防呆並儲存配方</button>
+            ${hasSavedBom ? `<button type="button" class="btn btn-danger" id="btn-bom-delete-cur">🗑️ 刪除此配方</button>` : ''}
             <button type="button" class="btn btn-outline" id="btn-bom-close">關閉編輯器</button>
           </div>
         </div>
 
         <div class="bom-preview-box" id="bom-live-preview"></div>
       </div>`;
+
+    body.querySelectorAll('.inp-combo-slot').forEach(slot => {
+      const sIdx = Number(slot.dataset.sidx);
+      const iIdx = Number(slot.dataset.iidx);
+      mountSearchCombo(slot, {
+        options: matOptions,
+        value: slot.dataset.cur,
+        placeholder: '🔍 輸入料號或品名搜尋...',
+        onChange: (val) => {
+          draft.steps[sIdx].inputs[iIdx].itemCode = val;
+          renderBomLivePreview();
+        }
+      });
+    });
 
     body.querySelectorAll('[data-tpl]').forEach(btn => btn.addEventListener('click', () => applyBomTemplate(btn.dataset.tpl)));
     body.querySelectorAll('[data-move-up]').forEach(btn => btn.addEventListener('click', () => {
@@ -2038,9 +2179,9 @@ window.AppConsole = (function () {
     }));
     body.querySelectorAll('[data-add-inp]').forEach(btn => btn.addEventListener('click', () => {
       const sIdx = Number(btn.dataset.addInp);
-      if (!allItemCodes.length) return E.showToast('沒有其他可投入料號', 'error');
+      if (!matOptions.length) return E.showToast('沒有其他可投入料號', 'error');
       draft.steps[sIdx].inputs = draft.steps[sIdx].inputs || [];
-      draft.steps[sIdx].inputs.push({ itemCode: allItemCodes[0], qtyPerUnit: 1 });
+      draft.steps[sIdx].inputs.push({ itemCode: matOptions[0].value, qtyPerUnit: 1 });
       renderBomEditorWorkspace();
     }));
     body.querySelectorAll('[data-del-inp]').forEach(btn => btn.addEventListener('click', () => {
@@ -2053,7 +2194,6 @@ window.AppConsole = (function () {
     body.querySelectorAll('.st-scrap').forEach(el => el.addEventListener('input', () => { draft.steps[Number(el.dataset.sidx)].scrapRate = Math.max(0, Math.min(0.9, (Number(el.value) || 0) / 100)); renderBomLivePreview(); }));
     body.querySelectorAll('.st-out').forEach(el => el.addEventListener('change', () => { draft.steps[Number(el.dataset.sidx)].isOutsourced = el.checked; }));
     body.querySelectorAll('.st-inherit').forEach(el => el.addEventListener('change', () => { draft.steps[Number(el.dataset.sidx)].inheritLot = el.checked; }));
-    body.querySelectorAll('.inp-code').forEach(el => el.addEventListener('change', () => { draft.steps[Number(el.dataset.sidx)].inputs[Number(el.dataset.iidx)].itemCode = el.value; renderBomLivePreview(); }));
     body.querySelectorAll('.inp-qty').forEach(el => el.addEventListener('input', () => { draft.steps[Number(el.dataset.sidx)].inputs[Number(el.dataset.iidx)].qtyPerUnit = E.roundQty(el.value); renderBomLivePreview(); }));
 
     body.querySelector('#btn-bom-add-step').addEventListener('click', () => {
@@ -2063,6 +2203,8 @@ window.AppConsole = (function () {
     });
     body.querySelector('#btn-bom-close').addEventListener('click', () => { CState.bomEditorOpen = false; CState.bomDraft = null; renderBomEditorContainer(); });
     body.querySelector('#btn-bom-save').addEventListener('click', handleBomSave);
+    const delBtn = body.querySelector('#btn-bom-delete-cur');
+    if (delBtn) delBtn.addEventListener('click', () => handleBomDelete(draft.outCode));
 
     renderBomLivePreview();
   }
@@ -2174,12 +2316,53 @@ window.AppConsole = (function () {
       CState.bomDraft = JSON.parse(JSON.stringify(finalBom));
       E.showToast(`製程 BOM「${draft.outCode}」已儲存為 v${finalBom.version}！`, 'success');
       renderBomEditorWorkspace();
+      enhancePublicBomCards();
     } catch (err) {
       E.showToast('BOM 儲存失敗：' + err.message, 'error');
     }
   }
 
-  /* ==================== 6. 管理員主控台（含完整料號管理：編修/更名/停用/刪除） ==================== */
+  async function handleBomDelete(outCode) {
+    if (!outCode || !S.boms[outCode]) return E.showToast('找不到此配方', 'error');
+
+    const activeWips = E.getBomStepWip(outCode);
+    const wipWarn = activeWips.length > 0
+      ? `\n\n⚠️ 注意：此型號目前仍有站間 WIP（${activeWips.map(w => `${w.label}=${w.qty}`).join('、')}），刪除配方後將無法對這些站別報工！`
+      : '';
+
+    const ok = confirm(`確定要刪除「${outCode}」的製程 BOM 配方嗎？\n（不會刪除料號主檔與過去的歷史流水帳，試算表鏡像將自動同步移除）${wipWarn}`);
+    if (!ok) return;
+
+    const ts = serverNow();
+    const logId = genId('LOGBD');
+    const qId = genId('QBD');
+    const logRec = {
+      logId, action: 'BOM_DELETE', refTxId: outCode,
+      operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
+      customerOrTarget: '', reason: `刪除製程 BOM 配方：${outCode}`, serverTime: ts
+    };
+
+    try {
+      await commitMultiPath({
+        [`public_view/boms/${outCode}`]: null,
+        [`private_console/audit_logs/${logId}`]: logRec,
+        [`private_console/sync_queue/${qId}`]: logRec,
+        'private_console/sync_flags/mirrorDirty': true
+      });
+      if (CState.bomDraft && CState.bomDraft.outCode === outCode) {
+        CState.bomEditorOpen = false;
+        CState.bomDraft = null;
+      }
+      if (CState.selectedBomPickCode === outCode) CState.selectedBomPickCode = '';
+      renderBomEditorContainer();
+      enhancePublicBomCards();
+      E.showToast(`已刪除製程 BOM「${outCode}」`, 'success');
+    } catch (err) {
+      E.showToast('刪除 BOM 失敗：' + err.message, 'error');
+    }
+  }
+
+  /* ==================== 6. 管理員主控台（料號管理／排程／白名單／Audit Log） ==================== */
   function renderAdminPanel() {
     const mount = document.getElementById('console-admin-mount');
     if (!mount || S.auth.role !== 'admin') return;
@@ -2322,18 +2505,15 @@ window.AppConsole = (function () {
       const logId = genId('LOGI');
       const qId = genId('QI');
       const rec = {
-        code,
-        name: box.querySelector('#it-name').value.trim(),
+        code, name: box.querySelector('#it-name').value.trim(),
         type: box.querySelector('#it-type').value,
         unit: box.querySelector('#it-unit').value.trim() || '顆',
         whInitialQty: E.roundQty(box.querySelector('#it-wh-init').value),
         initialQty: E.roundQty(box.querySelector('#it-init').value),
         safetyStock: E.roundQty(box.querySelector('#it-safe').value),
         note: box.querySelector('#it-note').value.trim(),
-        archived: false,
-        updatedAt: ts
+        archived: false, updatedAt: ts
       };
-
       const logRec = {
         logId, action: 'ITEM_UPSERT', refTxId: code,
         operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
@@ -2417,8 +2597,7 @@ window.AppConsole = (function () {
       const logId = genId('LOGI');
       const qId = genId('QI');
       const updated = {
-        ...it,
-        code,
+        ...it, code,
         name: wrap.querySelector('#ed-name').value.trim(),
         type: wrap.querySelector('#ed-type').value,
         unit: wrap.querySelector('#ed-unit').value.trim() || '顆',
@@ -2491,20 +2670,15 @@ window.AppConsole = (function () {
       const qId = genId('QRN');
       const updates = {};
 
-      // 1. 遷移料號主檔
       updates[`public_view/items/${newCode}`] = { ...it, code: newCode, updatedAt: ts };
       updates[`public_view/items/${oldCode}`] = null;
 
-      // 2. 遷移 BOM（含產出主料與所有下階投入料）
       Object.keys(S.boms || {}).forEach(outCode => {
         const cloned = JSON.parse(JSON.stringify(S.boms[outCode]));
         let touched = (outCode === oldCode);
         (cloned.steps || []).forEach(st => {
           (st.inputs || []).forEach(inp => {
-            if (inp.itemCode === oldCode) {
-              inp.itemCode = newCode;
-              touched = true;
-            }
+            if (inp.itemCode === oldCode) { inp.itemCode = newCode; touched = true; }
           });
         });
         if (touched) {
@@ -2518,20 +2692,16 @@ window.AppConsole = (function () {
         }
       });
 
-      // 3. 遷移出貨排程
       Object.keys(S.schedules || {}).forEach(sid => {
         if (S.schedules[sid] && S.schedules[sid].itemCode === oldCode) {
           updates[`public_view/schedules/${sid}/itemCode`] = newCode;
         }
       });
 
-      // 4. 遷移歷史交易紀錄（完全不改動數量與狀態，通過安全規則驗證）
       Object.keys(S.transactions || {}).forEach(txId => {
         const tx = S.transactions[txId];
         if (!tx) return;
-        if (tx.itemCode === oldCode) {
-          updates[`public_view/transactions/${txId}/itemCode`] = newCode;
-        }
+        if (tx.itemCode === oldCode) updates[`public_view/transactions/${txId}/itemCode`] = newCode;
         if (Array.isArray(tx.consumedLots) && tx.consumedLots.some(c => c.itemCode === oldCode)) {
           updates[`public_view/transactions/${txId}/consumedLots`] = tx.consumedLots.map(c =>
             c.itemCode === oldCode ? { ...c, itemCode: newCode } : c
@@ -2541,8 +2711,7 @@ window.AppConsole = (function () {
 
       const logRec = {
         logId, action: 'ITEM_RENAME', refTxId: `${oldCode} -> ${newCode}`,
-        oldCode, newCode,
-        operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
+        oldCode, newCode, operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
         customerOrTarget: '', reason, serverTime: ts
       };
       updates[`private_console/audit_logs/${logId}`] = logRec;
@@ -2587,9 +2756,7 @@ window.AppConsole = (function () {
 
   async function handleHardDeleteItem(code) {
     const usage = E.getItemUsage(code);
-    if (!usage.canHardDelete) {
-      return E.showToast('此料號已有歷史交易、BOM 或排程關聯，禁止刪除，請改按「停用」', 'error');
-    }
+    if (!usage.canHardDelete) return E.showToast('此料號已有歷史交易、BOM 或排程關聯，禁止刪除，請改按「停用」', 'error');
     const ok = confirm(`確定要永久刪除完全未使用的料號「${code}」嗎？\n（試算表主檔將於下次背景同步時一併移除）`);
     if (!ok) return;
 
@@ -2612,7 +2779,6 @@ window.AppConsole = (function () {
     renderAdminPanel();
   }
 
-  /* -------------------- 出貨排程 / 白名單 / Audit Log -------------------- */
   function renderAdminSchedules(box) {
     const list = Object.values(S.schedules || {}).sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
     box.innerHTML = `
@@ -2839,12 +3005,15 @@ window.AppConsole = (function () {
     E.registerConsoleHook(() => {
       if (!S.auth.isAuthorized) return;
       renderLedgerTableBody();
-      if (S.auth.role === 'admin' && CState.bomEditorOpen) renderBomLivePreview();
-      if (S.auth.role === 'admin' && S.ui.activeTab === 'admin') {
-        const box = document.getElementById('admin-sub-content');
-        if (box && !box.querySelector('input:focus, select:focus')) {
-          if (CState.adminSubTab === 'schedules') renderAdminSchedules(box);
-          else if (CState.adminSubTab === 'items') renderAdminItems(box);
+      if (S.auth.role === 'admin') {
+        enhancePublicBomCards();
+        if (CState.bomEditorOpen) renderBomLivePreview();
+        if (S.ui.activeTab === 'admin') {
+          const box = document.getElementById('admin-sub-content');
+          if (box && !box.querySelector('input:focus, select:focus')) {
+            if (CState.adminSubTab === 'schedules') renderAdminSchedules(box);
+            else if (CState.adminSubTab === 'items') renderAdminItems(box);
+          }
         }
       }
     });
