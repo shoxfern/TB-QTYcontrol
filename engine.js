@@ -10,13 +10,14 @@
 
 // ==================== 請貼回你原本的 Firebase Web App 設定 ====================
 const FIREBASE_CONFIG = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyBk2kStuqO_OxBKvvTcU44nghJqfr9E2A8",
+  authDomain: "pc-control-a3d35.firebaseapp.com",
+  databaseURL: "https://pc-control-a3d35-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "pc-control-a3d35",
+  storageBucket: "pc-control-a3d35.firebasestorage.app",
+  messagingSenderId: "24088661658",
+  appId: "1:24088661658:web:21c6917c08a16e1fc09923",
+  measurementId: "G-TXN9X4WCGZ"
 };
 // =========================================================================
 
