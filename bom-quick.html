@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>簡易填 BOM 表操作系統（極速建檔＋Excel貼上）</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --alt: #f8fafc;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-bg: #dbeafe;
+      --green: #16a34a;
+      --green-bg: #dcfce7;
+      --red: #dc2626;
+      --red-bg: #fee2e2;
+      --amber: #d97706;
+      --amber-bg: #fef3c7;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .hidden { display: none !important; }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+
+    /* Topbar */
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+      position: sticky; top: 0; z-index: 40;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 10px; }
+    .topbar h1 { margin: 0; font-size: 1.15rem; }
+    .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* Layout */
+    .workspace {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 16px 18px 40px;
+      display: grid;
+      grid-template-columns: 270px 1fr 330px;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1120px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+    }
+    .card h2, .card h3 { margin: 0 0 10px; font-size: 1rem; }
+
+    /* Buttons & Inputs */
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      transition: 0.15s;
+    }
+    .btn-sm { padding: 5px 10px; font-size: 0.8rem; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-success { background: var(--green); color: #fff; }
+    .btn-success:hover { background: #15803d; }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-outline { background: #fff; color: var(--text); border-color: var(--border); }
+    .btn-outline:hover { background: var(--alt); }
+    .btn-block { width: 100%; }
+
+    .input {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 0.88rem;
+      background: #fff;
+      color: var(--text);
+    }
+    .input:focus { outline: 2px solid #93c5fd; border-color: var(--primary); }
+    textarea.input { font-family: Consolas, "Courier New", monospace; font-size: 0.84rem; }
+
+    /* Sidebar BOM list */
+    .bom-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 68vh; overflow-y: auto; }
+    .bom-item {
+      border: 1px solid var(--border);
+      background: var(--alt);
+      border-radius: 9px;
+      padding: 9px 10px;
+      cursor: pointer;
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    }
+    .bom-item:hover { border-color: var(--primary); }
+    .bom-item.active { background: var(--primary-bg); border-color: var(--primary); }
+    .bom-item-code { font-weight: 700; font-size: 0.92rem; }
+    .bom-item-meta { font-size: 0.76rem; color: var(--muted); }
+
+    /* Mode Tabs */
+    .mode-tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+    .mode-tab {
+      border: 1px solid var(--border);
+      background: var(--alt);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 0.86rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mode-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    /* Quick process pills */
+    .pill-bar { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
+    .proc-pill {
+      border: 1px dashed #93c5fd;
+      background: #eff6ff;
+      color: #1e40af;
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .proc-pill:hover { background: var(--primary); color: #fff; border-style: solid; }
+
+    /* Table Editor */
+    .grid-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    .grid-table th {
+      background: var(--alt);
+      padding: 8px 6px;
+      text-align: left;
+      font-size: 0.78rem;
+      color: var(--muted);
+      border-bottom: 2px solid var(--border);
+      white-space: nowrap;
+    }
+    .grid-table td {
+      padding: 6px 5px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: middle;
+    }
+    .grid-table tr:hover td { background: #f8fafc; }
+
+    /* Badges & Callouts */
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 0.74rem; font-weight: 700; white-space: nowrap;
+    }
+    .b-blue { background: var(--primary-bg); color: #1e40af; }
+    .b-green { background: var(--green-bg); color: #166534; }
+    .b-red { background: var(--red-bg); color: #991b1b; }
+    .b-amber { background: var(--amber-bg); color: #92400e; }
+
+    .callout {
+      border-radius: 9px; padding: 10px 12px; font-size: 0.84rem; margin: 10px 0;
+      border: 1px solid var(--border); background: var(--alt);
+    }
+    .callout.danger { background: var(--red-bg); border-color: #fca5a5; color: #991b1b; }
+    .callout.warn { background: var(--amber-bg); border-color: #fcd34d; color: #92400e; }
+    .callout.ok { background: var(--green-bg); border-color: #86efac; color: #166534; }
+
+    /* Tree Preview */
+    .tree-node {
+      border-left: 3px solid var(--primary);
+      padding: 6px 10px;
+      margin: 6px 0 6px 8px;
+      background: var(--alt);
+      border-radius: 0 8px 8px 0;
+      font-size: 0.84rem;
+    }
+    .tree-node.leaf { border-left-color: var(--green); background: #f0fdf4; }
+
+    /* Missing items quick register */
+    .missing-row {
+      display: grid; grid-template-columns: 1fr 1fr 90px; gap: 6px;
+      margin-bottom: 6px; align-items: center;
+    }
+
+    .toast-box { position: fixed; bottom: 18px; right: 18px; z-index: 90; display: flex; flex-direction: column; gap: 8px; }
+    .toast { background: #0f172a; color: #fff; padding: 10px 15px; border-radius: 9px; font-size: 0.86rem; box-shadow: 0 8px 20px rgba(0,0,0,0.2); }
+    .toast.ok { background: #15803d; }
+    .toast.err { background: #b91c1c; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <span style="font-size:1.5rem;">🧩</span>
+      <div>
+        <h1>簡易填 BOM 表操作系統</h1>
+        <div class="muted" id="conn-status">初始化中...</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <a href="index.html" class="btn btn-outline btn-sm" style="text-decoration:none;">← 回主看板</a>
+      <button type="button" class="btn btn-outline btn-sm" id="btn-export-csv">⬇️ 匯出全部 BOM (CSV)</button>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-login">🔐 管理員 Gmail 登入（啟用雲端存檔）</button>
+      <div id="user-box" class="hidden" style="display:flex; align-items:center; gap:8px;">
+        <span class="badge b-green" id="user-label">管理員</span>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-logout">登出</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- ==================== 左欄：既有 BOM 清單與一鍵複製 ==================== -->
+    <aside class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <h2 style="margin:0;">📋 配方清單 (<span id="bom-count">0</span>)</h2>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-new-bom">＋ 新增</button>
+      </div>
+      <input type="text" id="bom-search" class="input" placeholder="篩選型號或製程..." />
+      <div class="bom-list" id="bom-list"></div>
+    </aside>
+
+    <!-- ==================== 中欄：極簡表格填寫 & Excel 整塊貼上 ==================== -->
+    <section class="card">
+      <div class="mode-tabs">
+        <button type="button" class="mode-tab active" data-mode="quick">⚡ 簡易表格填單（單張配方）</button>
+        <button type="button" class="mode-tab" data-mode="excel">📥 Excel 複製貼上（一次匯入多張 BOM）</button>
+      </div>
+
+      <!-- 模式 1：簡易表格填寫 -->
+      <div id="view-quick">
+        <div style="display:grid; grid-template-columns: 1.2fr 1.2fr auto; gap:10px; align-items:end; margin-bottom:10px;">
+          <div>
+            <label class="muted" style="font-weight:700;">產出型號（成品或半成品，可直接輸入新型號）</label>
+            <input type="text" id="q-out-code" class="input" list="dl-all-items" placeholder="例如 D-FG 或 A-SEMI" />
+          </div>
+          <div>
+            <label class="muted" style="font-weight:700;">快速套版模式</label>
+            <select id="q-pattern" class="input">
+              <option value="SINGLE_PROCESS">單料多製程（例：研磨 → 清潔 → 成品）</option>
+              <option value="DIRECT_ASSEMBLY">多料直接組裝（例：多原料 → 組裝）</option>
+              <option value="MULTI_SEMI">多製程半成品複合組裝</option>
+            </select>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-clone-bom" title="把目前配方複製成另一個新型號">📑 複製成新型號</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btn-del-bom" title="刪除此張 BOM">🗑️</button>
+          </div>
+        </div>
+
+        <div class="muted" style="font-weight:700;">點一下快速加一道標準製程站：</div>
+        <div class="pill-bar" id="proc-pill-bar"></div>
+
+        <div style="overflow-x:auto;">
+          <table class="grid-table">
+            <thead>
+              <tr>
+                <th style="width:68px;">站序</th>
+                <th style="width:125px;">製程名稱</th>
+                <th style="width:76px;">不良率%</th>
+                <th>投入材料型號（同站多料可新增列；純加工留空）</th>
+                <th style="width:92px;">單位用量</th>
+                <th style="width:62px; text-align:center;">委外</th>
+                <th style="width:62px; text-align:center;">沿批</th>
+                <th style="width:70px;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="quick-tbody"></tbody>
+          </table>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-add-row">＋ 新增一列</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-sort-rows">↕️ 依站序整理</button>
+          </div>
+          <button type="button" class="btn btn-success" id="btn-save-single">💾 檢查防呆並儲存此張 BOM</button>
+        </div>
+
+        <div class="callout" style="margin-top:12px;">
+          💡 <strong>填表小秘訣</strong>：同一道站別如果需要投入多個半成品或原料（例如 <code>站 10 組裝</code> 要用 <code>A-半 × 2</code> ＋ <code>B-原料 × 1</code>），只要按 <code>＋同站加料</code> 多開一列填相同站序 <code>10</code> 即可；第 2 站之後如果只對上一站加工不加新料，把「投入材料」留空即可！
+        </div>
+      </div>
+
+      <!-- 模式 2：Excel 複製貼上批次匯入 -->
+      <div id="view-excel" class="hidden">
+        <div class="callout">
+          <strong>📋 從 Excel / Google 試算表整塊複製貼上，一次建好數十張多階 BOM！</strong><br>
+          欄位順序（以 Tab 或逗號分隔，表頭有無皆可）：<br>
+          <code>產出型號 | 站序 | 製程名稱 | 不良率(%) | 投入材料(純加工留空) | 單位用量</code>
+        </div>
+        <div style="display:flex; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-fill-sample">✨ 填入三種情境範例</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-parse-excel">🔍 預覽解析結果</button>
+        </div>
+        <textarea id="excel-paste-area" class="input" rows="10" placeholder="直接 Ctrl+V 貼上 Excel 表格內容..."></textarea>
+        <div id="excel-preview-box" style="margin-top:12px;"></div>
+      </div>
+
+      <datalist id="dl-all-items"></datalist>
+      <datalist id="dl-all-procs"></datalist>
+    </section>
+
+    <!-- ==================== 右欄：即時展階樹狀預覽 ＋ 自動補建新料號 ==================== -->
+    <aside class="card" style="position:sticky; top:76px;">
+      <h3>🌳 即時結構預覽與防呆</h3>
+      <div id="preview-panel"></div>
+
+      <div id="missing-items-card" class="hidden" style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--border);">
+        <h3 style="color:var(--amber);">🆕 偵測到未建檔的新料號</h3>
+        <p class="muted" style="margin-top:0;">儲存 BOM 時會自動幫你一併建立以下料號主檔並同步回試算表（可微調類別）：</p>
+        <div id="missing-items-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast-box" class="toast-box"></div>
+
+  <!-- Firebase Compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <script>
+    // ==================== 請貼上與 engine.js 相同的 Firebase 設定 ====================
+    const FIREBASE_CONFIG = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+      databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT_ID.appspot.com",
+      messagingSenderId: "YOUR_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+    // ================================================================================
+
+    const DEFAULT_PROCS = ['研磨', '雷雕', '清潔', '表面處理', '粗組裝', '精組裝', '組裝', '品檢', '包裝'];
+
+    const State = {
+      isOffline: false,
+      db: null,
+      auth: null,
+      user: null,
+      isAdmin: false,
+      alias: '管理員',
+      items: {},
+      boms: {},
+      processes: DEFAULT_PROCS.slice(),
+      activeOutCode: '',
+      rows: [], // 簡易表格列: { seq, processName, scrapPct, inputCode, qtyPerUnit, isOutsourced, inheritLot }
+      parsedBatch: null, // Excel 批次解析暫存
+      missingOverrides: {} // code -> { name, type }
+    };
+
+    /* -------------------- 工具函式 -------------------- */
+    const esc = s => String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const roundQty = n => Math.round((Number(n) || 0) * 10000) / 10000;
+    const genId = p => `${p}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2,6).toUpperCase()}`;
+    const validCode = c => Boolean(c) && !/[.$#\[\]\/]/.test(c);
+
+    function toast(msg, type = '') {
+      const box = document.getElementById('toast-box');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    }
+
+    function serverNow() {
+      if (!State.isOffline && typeof firebase !== 'undefined' && firebase.database && firebase.database.ServerValue) {
+        return firebase.database.ServerValue.TIMESTAMP;
+      }
+      return Date.now();
+    }
+
+    /* -------------------- 資料轉換：rows <-> standard BOM object -------------------- */
+    function bomToRows(bom) {
+      if (!bom || !Array.isArray(bom.steps) || bom.steps.length === 0) {
+        return [{ seq: 10, processName: '研磨', scrapPct: 2, inputCode: '', qtyPerUnit: 1, isOutsourced: false, inheritLot: true }];
+      }
+      const out = [];
+      bom.steps.slice().sort((a, b) => (a.seq || 0) - (b.seq || 0)).forEach(st => {
+        const inputs = Array.isArray(st.inputs) && st.inputs.length > 0 ? st.inputs : [null];
+        inputs.forEach(inp => {
+          out.push({
+            seq: Number(st.seq) || 10,
+            processName: st.processName || '研磨',
+            scrapPct: roundQty((Number(st.scrapRate) || 0) * 100),
+            inputCode: inp ? inp.itemCode : '',
+            qtyPerUnit: inp ? (Number(inp.qtyPerUnit) || 0) : 0,
+            isOutsourced: Boolean(st.isOutsourced),
+            inheritLot: st.inheritLot !== false
+          });
+        });
+      });
+      return out;
+    }
+
+    function rowsToBomObject(outCode, pattern, rows, prevVersion = 0) {
+      const stepMap = {};
+      rows.forEach(r => {
+        const seq = Number(r.seq) || 10;
+        if (!stepMap[seq]) {
+          stepMap[seq] = {
+            seq,
+            processName: String(r.processName || '加工').trim(),
+            scrapRate: Math.max(0, Math.min(0.95, (Number(r.scrapPct) || 0) / 100)),
+            isOutsourced: Boolean(r.isOutsourced),
+            inheritLot: Boolean(r.inheritLot),
+            inputs: []
+          };
+        }
+        const mat = String(r.inputCode || '').trim();
+        const qty = roundQty(r.qtyPerUnit);
+        if (mat && qty > 0) {
+          const exist = stepMap[seq].inputs.find(i => i.itemCode === mat);
+          if (exist) exist.qtyPerUnit = roundQty(exist.qtyPerUnit + qty);
+          else stepMap[seq].inputs.push({ itemCode: mat, qtyPerUnit: qty });
+        }
+      });
+
+      const steps = Object.values(stepMap).sort((a, b) => a.seq - b.seq);
+      return {
+        outCode: outCode.trim(),
+        pattern: pattern || inferPattern(steps),
+        version: (Number(prevVersion) || 0) + 1,
+        steps,
+        updatedAt: serverNow()
+      };
+    }
+
+    function inferPattern(steps) {
+      if (!steps || steps.length === 0) return 'SINGLE_PROCESS';
+      const totalInputs = steps.reduce((a, s) => a + (s.inputs ? s.inputs.length : 0), 0);
+      if (steps.length === 1 && totalInputs >= 2) return 'DIRECT_ASSEMBLY';
+      if (totalInputs === 1) return 'SINGLE_PROCESS';
+      return 'MULTI_SEMI';
+    }
+
+    /* -------------------- 循環參照防呆 -------------------- */
+    function detectCycle(targetCode, mergedBoms) {
+      const visited = new Set();
+      const stack = new Set();
+      function dfs(code, path) {
+        if (stack.has(code)) return [...path, code];
+        if (visited.has(code)) return null;
+        visited.add(code);
+        stack.add(code);
+        const b = mergedBoms[code];
+        if (b && Array.isArray(b.steps)) {
+          for (const st of b.steps) {
+            for (const inp of (st.inputs || [])) {
+              const cyc = dfs(inp.itemCode, [...path, code]);
+              if (cyc) return cyc;
+            }
+          }
+        }
+        stack.delete(code);
+        return null;
+      }
+      return dfs(targetCode, []);
+    }
+
+    /* -------------------- 偵測未建檔的新料號（自動智慧猜測 RAW/SEMI/FG） -------------------- */
+    function findMissingItems(candidateBomsMap) {
+      const allBoms = Object.assign({}, State.boms, candidateBomsMap);
+      const asOutput = new Set(Object.keys(allBoms));
+      const asInput = new Set();
+      Object.values(allBoms).forEach(b => {
+        (b.steps || []).forEach(st => (st.inputs || []).forEach(i => asInput.add(i.itemCode)));
+      });
+
+      const missing = [];
+      const seen = new Set();
+      Object.keys(candidateBomsMap).forEach(outCode => {
+        if (outCode && !State.items[outCode] && !seen.has(outCode)) {
+          seen.add(outCode);
+          missing.push({ code: outCode, guessType: asInput.has(outCode) ? 'SEMI' : 'FG' });
+        }
+        (candidateBomsMap[outCode].steps || []).forEach(st => {
+          (st.inputs || []).forEach(inp => {
+            if (inp.itemCode && !State.items[inp.itemCode] && !seen.has(inp.itemCode)) {
+              seen.add(inp.itemCode);
+              missing.push({ code: inp.itemCode, guessType: asOutput.has(inp.itemCode) ? 'SEMI' : 'RAW' });
+            }
+          });
+        });
+      });
+      return missing;
+    }
+
+    /* -------------------- 畫面渲染 -------------------- */
+    function refreshDatalists() {
+      const itemCodes = Array.from(new Set([
+        ...Object.keys(State.items),
+        ...Object.keys(State.boms)
+      ])).sort();
+      document.getElementById('dl-all-items').innerHTML = itemCodes
+        .map(c => `<option value="${esc(c)}">${esc((State.items[c] && State.items[c].name) || '')}</option>`).join('');
+
+      const procs = Array.from(new Set([...DEFAULT_PROCS, ...State.processes]));
+      document.getElementById('dl-all-procs').innerHTML = procs.map(p => `<option value="${esc(p)}"></option>`).join('');
+
+      const pillBar = document.getElementById('proc-pill-bar');
+      pillBar.innerHTML = procs.map(p => `<button type="button" class="proc-pill" data-quick-proc="${esc(p)}">＋ ${esc(p)}</button>`).join('');
+      pillBar.querySelectorAll('[data-quick-proc]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const maxSeq = State.rows.reduce((m, r) => Math.max(m, Number(r.seq) || 0), 0);
+          const nextSeq = maxSeq > 0 ? Math.floor(maxSeq / 10) * 10 + 10 : 10;
+          const proc = btn.dataset.quickProc;
+          State.rows.push({
+            seq: nextSeq,
+            processName: proc,
+            scrapPct: proc === '品檢' || proc === '包裝' ? 1 : 2,
+            inputCode: '',
+            qtyPerUnit: 0,
+            isOutsourced: proc === '表面處理',
+            inheritLot: proc !== '組裝' && proc !== '粗組裝'
+          });
+          renderQuickTable();
+          renderPreview();
+        });
+      });
+    }
+
+    function renderBomList() {
+      const kw = (document.getElementById('bom-search').value || '').trim().toLowerCase();
+      const keys = Object.keys(State.boms).sort().filter(code => {
+        if (!kw) return true;
+        const b = State.boms[code];
+        const procs = (b.steps || []).map(s => s.processName).join(' ');
+        const name = (State.items[code] && State.items[code].name) || '';
+        return `${code} ${name} ${procs}`.toLowerCase().includes(kw);
+      });
+
+      document.getElementById('bom-count').textContent = Object.keys(State.boms).length;
+      const box = document.getElementById('bom-list');
+      if (keys.length === 0) {
+        box.innerHTML = `<div class="muted" style="text-align:center; padding:18px 0;">尚無配方，點「＋ 新增」或切換 Excel 貼上建立</div>`;
+        return;
+      }
+
+      box.innerHTML = keys.map(code => {
+        const b = State.boms[code];
+        const stepCount = (b.steps || []).length;
+        const name = (State.items[code] && State.items[code].name) || '';
+        return `
+          <div class="bom-item ${code === State.activeOutCode ? 'active' : ''}" data-pick-bom="${esc(code)}">
+            <div>
+              <div class="bom-item-code">${esc(code)}</div>
+              <div class="bom-item-meta">${esc(name || (b.steps || []).map(s => s.processName).join('→'))}</div>
+            </div>
+            <span class="badge b-blue">${stepCount} 站</span>
+          </div>`;
+      }).join('');
+
+      box.querySelectorAll('[data-pick-bom]').forEach(el => {
+        el.addEventListener('click', () => loadBomIntoEditor(el.dataset.pickBom));
+      });
+    }
+
+    function loadBomIntoEditor(outCode) {
+      State.activeOutCode = outCode;
+      const b = State.boms[outCode];
+      document.getElementById('q-out-code').value = outCode;
+      document.getElementById('q-pattern').value = (b && b.pattern) || 'SINGLE_PROCESS';
+      State.rows = bomToRows(b);
+      renderBomList();
+      renderQuickTable();
+      renderPreview();
+    }
+
+    function renderQuickTable() {
+      const tbody = document.getElementById('quick-tbody');
+      tbody.innerHTML = State.rows.map((r, idx) => `
+        <tr data-ridx="${idx}">
+          <td><input type="number" class="input f-seq" step="10" min="1" value="${r.seq}" /></td>
+          <td><input type="text" class="input f-proc" list="dl-all-procs" value="${esc(r.processName)}" placeholder="製程" /></td>
+          <td><input type="number" class="input f-scrap" step="0.5" min="0" max="90" value="${r.scrapPct}" /></td>
+          <td><input type="text" class="input f-mat" list="dl-all-items" value="${esc(r.inputCode)}" placeholder="留空＝承接前站" /></td>
+          <td><input type="number" class="input f-qty" step="0.0001" min="0" value="${r.qtyPerUnit}" /></td>
+          <td style="text-align:center;"><input type="checkbox" class="f-out" ${r.isOutsourced ? 'checked' : ''} /></td>
+          <td style="text-align:center;"><input type="checkbox" class="f-inh" ${r.inheritLot ? 'checked' : ''} /></td>
+          <td>
+            <div style="display:flex; gap:4px;">
+              <button type="button" class="btn btn-outline btn-sm btn-dup-step" title="同站新增一項投入材料">＋料</button>
+              <button type="button" class="btn btn-outline btn-sm btn-del-row" title="刪除此列">✕</button>
+            </div>
+          </td>
+        </tr>`).join('');
+
+      tbody.querySelectorAll('tr').forEach(tr => {
+        const idx = Number(tr.dataset.ridx);
+        const syncRow = () => {
+          const r = State.rows[idx];
+          if (!r) return;
+          r.seq = Number(tr.querySelector('.f-seq').value) || 10;
+          r.processName = tr.querySelector('.f-proc').value.trim();
+          r.scrapPct = Number(tr.querySelector('.f-scrap').value) || 0;
+          r.inputCode = tr.querySelector('.f-mat').value.trim();
+          r.qtyPerUnit = Number(tr.querySelector('.f-qty').value) || 0;
+          r.isOutsourced = tr.querySelector('.f-out').checked;
+          r.inheritLot = tr.querySelector('.f-inh').checked;
+          renderPreview();
+        };
+        tr.querySelectorAll('input').forEach(inp => inp.addEventListener('input', syncRow));
+        tr.querySelectorAll('input[type="checkbox"]').forEach(inp => inp.addEventListener('change', syncRow));
+
+        tr.querySelector('.btn-dup-step').addEventListener('click', () => {
+          const cur = State.rows[idx];
+          State.rows.splice(idx + 1, 0, { ...cur, inputCode: '', qtyPerUnit: 1 });
+          renderQuickTable();
+          renderPreview();
+        });
+        tr.querySelector('.btn-del-row').addEventListener('click', () => {
+          if (State.rows.length <= 1) return toast('至少需保留 1 列製程', 'err');
+          State.rows.splice(idx, 1);
+          renderQuickTable();
+          renderPreview();
+        });
+      });
+    }
+
+    function renderPreview(batchOverride = null) {
+      const panel = document.getElementById('preview-panel');
+      let candidateMap = {};
+      let previewCode = '';
+
+      if (batchOverride) {
+        candidateMap = batchOverride;
+        previewCode = Object.keys(batchOverride)[0] || '';
+      } else {
+        const outCode = document.getElementById('q-out-code').value.trim();
+        previewCode = outCode;
+        if (!outCode) {
+          panel.innerHTML = `<div class="callout">請在左側輸入「產出型號」開始建檔。</div>`;
+          renderMissingItemsCard({});
+          return;
+        }
+        const prevVer = (State.boms[outCode] && State.boms[outCode].version) || 0;
+        candidateMap[outCode] = rowsToBomObject(outCode, document.getElementById('q-pattern').value, State.rows, prevVer);
+      }
+
+      const merged = Object.assign({}, State.boms, candidateMap);
+      const cycles = [];
+      Object.keys(candidateMap).forEach(code => {
+        const c = detectCycle(code, merged);
+        if (c) cycles.push(c.join(' → '));
+      });
+
+      const leafTotals = {};
+      const renderTree = (code, qtyTheo, qtyScrap, depth) => {
+        if (depth > 8) return `<div class="tree-node">⚠️ 層級過深</div>`;
+        const b = merged[code];
+        if (!b || !b.steps || b.steps.length === 0) {
+          leafTotals[code] = {
+            theo: roundQty((leafTotals[code] ? leafTotals[code].theo : 0) + qtyTheo),
+            scrap: roundQty((leafTotals[code] ? leafTotals[code].scrap : 0) + qtyScrap)
+          };
+          return `<div class="tree-node leaf">🧱 <strong>${esc(code)}</strong>（底層料）｜理論 ${roundQty(qtyTheo)} / 含損耗 <strong>${roundQty(qtyScrap)}</strong></div>`;
+        }
+        const cumYield = b.steps.reduce((acc, s) => acc * (1 - (Number(s.scrapRate) || 0)), 1);
+        const sorted = b.steps.slice().sort((a, b2) => a.seq - b2.seq);
+        let mult = 1;
+        const children = [];
+        for (let i = sorted.length - 1; i >= 0; i--) {
+          const st = sorted[i];
+          mult = mult / (1 - Math.min(0.95, Math.max(0, Number(st.scrapRate) || 0)));
+          (st.inputs || []).forEach(inp => {
+            children.unshift(renderTree(inp.itemCode, qtyTheo * inp.qtyPerUnit, qtyScrap * mult * inp.qtyPerUnit, depth + 1));
+          });
+        }
+        const procChain = sorted.map(s => `${s.processName}(${roundQty(s.scrapRate * 100)}%)`).join(' → ');
+        return `
+          <div class="tree-node">
+            <div>⚙️ <strong>${esc(code)}</strong> <span class="badge b-blue">良率 ${roundQty(cumYield * 100)}%</span></div>
+            <div class="muted" style="font-size:0.78rem;">${esc(procChain)}</div>
+            ${children.join('')}
+          </div>`;
+      };
+
+      const targetBom = candidateMap[previewCode];
+      const firstStepNoMat = targetBom && targetBom.steps[0] && targetBom.steps[0].inputs.length === 0;
+
+      panel.innerHTML = `
+        ${cycles.length ? `<div class="callout danger">❌ <strong>偵測到循環參照（禁止儲存）</strong>：<br>${cycles.map(esc).join('<br>')}</div>` : ''}
+        ${!batchOverride && firstStepNoMat ? `<div class="callout warn">⚠️ 首站尚未填入投入材料，請至少為第 1 站填寫 1 項投入料與用量。</div>` : ''}
+        ${!cycles.length && previewCode ? `
+          <div class="muted" style="margin-bottom:6px;">每產出 1 單位 <strong>${esc(previewCode)}</strong> 展開結構：</div>
+          ${renderTree(previewCode, 1, 1, 0)}
+          <div class="callout ok" style="margin-top:10px;">
+            <strong>底層原料總需求（每 1 單位）：</strong>
+            <ul style="margin:5px 0 0 18px; padding:0;">
+              ${Object.keys(leafTotals).map(k => `<li><strong>${esc(k)}</strong>：理論 ${leafTotals[k].theo} ｜ 含損耗 <strong>${leafTotals[k].scrap}</strong></li>`).join('') || '<li>尚無投入材料</li>'}
+            </ul>
+          </div>` : ''}
+      `;
+
+      renderMissingItemsCard(candidateMap);
+    }
+
+    function renderMissingItemsCard(candidateMap) {
+      const card = document.getElementById('missing-items-card');
+      const listEl = document.getElementById('missing-items-list');
+      const missing = findMissingItems(candidateMap);
+
+      if (missing.length === 0) {
+        card.classList.add('hidden');
+        return;
+      }
+      card.classList.remove('hidden');
+      listEl.innerHTML = missing.map(m => {
+        const ov = State.missingOverrides[m.code] || { name: m.code, type: m.guessType };
+        State.missingOverrides[m.code] = ov;
+        return `
+          <div class="missing-row" data-mcode="${esc(m.code)}">
+            <strong>${esc(m.code)}</strong>
+            <input type="text" class="input m-name" value="${esc(ov.name)}" placeholder="品名" />
+            <select class="input m-type">
+              <option value="RAW" ${ov.type === 'RAW' ? 'selected' : ''}>RAW</option>
+              <option value="SEMI" ${ov.type === 'SEMI' ? 'selected' : ''}>SEMI</option>
+              <option value="FG" ${ov.type === 'FG' ? 'selected' : ''}>FG</option>
+            </select>
+          </div>`;
+      }).join('');
+
+      listEl.querySelectorAll('.missing-row').forEach(row => {
+        const code = row.dataset.mcode;
+        row.querySelector('.m-name').addEventListener('input', e => { State.missingOverrides[code].name = e.target.value; });
+        row.querySelector('.m-type').addEventListener('change', e => { State.missingOverrides[code].type = e.target.value; });
+      });
+    }
+
+    /* -------------------- Excel 批次貼上解析 -------------------- */
+    function parseExcelText() {
+      const raw = document.getElementById('excel-paste-area').value.trim();
+      const box = document.getElementById('excel-preview-box');
+      if (!raw) {
+        box.innerHTML = `<div class="callout warn">請先貼上表格內容。</div>`;
+        return;
+      }
+
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const grouped = {};
+      const errors = [];
+
+      lines.forEach((line, idx) => {
+        const cols = line.includes('\t') ? line.split('\t') : line.split(',');
+        const outCode = (cols[0] || '').trim();
+        // 自動略過表頭列
+        if (idx === 0 && (outCode.includes('產出') || outCode.includes('型號') || outCode.toLowerCase() === 'outcode')) return;
+
+        const seq = Number((cols[1] || '').trim()) || 10;
+        const proc = (cols[2] || '').trim() || '加工';
+        const scrapPct = Number(String(cols[3] || '0').replace('%', '').trim()) || 0;
+        const matRaw = (cols[4] || '').trim();
+        const inputCode = (matRaw.includes('承接') || matRaw === '-') ? '' : matRaw;
+        const qtyPerUnit = Number((cols[5] || '0').trim()) || 0;
+
+        if (!validCode(outCode)) {
+          errors.push(`第 ${idx + 1} 列產出型號「${outCode}」非法（不可空白或含 . $ # [ ] /）`);
+          return;
+        }
+        if (inputCode && !validCode(inputCode)) {
+          errors.push(`第 ${idx + 1} 列投入材料「${inputCode}」非法`);
+          return;
+        }
+
+        if (!grouped[outCode]) grouped[outCode] = [];
+        grouped[outCode].push({
+          seq, processName: proc, scrapPct, inputCode, qtyPerUnit,
+          isOutsourced: proc === '表面處理', inheritLot: proc !== '組裝' && proc !== '粗組裝'
+        });
+      });
+
+      const batchMap = {};
+      Object.keys(grouped).forEach(code => {
+        const prevVer = (State.boms[code] && State.boms[code].version) || 0;
+        batchMap[code] = rowsToBomObject(code, null, grouped[code], prevVer);
+        if (!batchMap[code].steps[0] || batchMap[code].steps[0].inputs.length === 0) {
+          errors.push(`配方「${code}」首站缺少投入材料與數量`);
+        }
+      });
+
+      const merged = Object.assign({}, State.boms, batchMap);
+      Object.keys(batchMap).forEach(code => {
+        const cyc = detectCycle(code, merged);
+        if (cyc) errors.push(`循環參照：${cyc.join(' → ')}`);
+      });
+
+      State.parsedBatch = errors.length === 0 ? batchMap : null;
+      renderPreview(Object.keys(batchMap).length ? batchMap : null);
+
+      if (errors.length > 0) {
+        box.innerHTML = `<div class="callout danger"><strong>❌ 解析發現 ${errors.length} 處錯誤（請修正後重試）：</strong><ul style="margin:6px 0 0 18px;">${errors.map(e => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
+        return;
+      }
+
+      const codes = Object.keys(batchMap);
+      box.innerHTML = `
+        <div class="callout ok">
+          <strong>✅ 成功解析 ${codes.length} 張多階製程 BOM，防呆全部通過！</strong>
+          <ul style="margin:6px 0 8px 18px;">
+            ${codes.map(c => {
+              const b = batchMap[c];
+              return `<li><strong>${esc(c)}</strong>：${b.steps.map(s => `站${s.seq} ${s.processName}(${s.inputs.map(i => `${i.itemCode}×${i.qtyPerUnit}`).join('+') || '承接前站'})`).join(' → ')}</li>`;
+            }).join('')}
+          </ul>
+          <button type="button" class="btn btn-success" id="btn-commit-batch">🚀 一鍵批次寫入這 ${codes.length} 張 BOM（含自動補建新料號）</button>
+        </div>`;
+
+      box.querySelector('#btn-commit-batch').addEventListener('click', () => commitBoms(batchMap));
+    }
+
+    /* -------------------- 儲存至 Firebase（或本機離線記憶） -------------------- */
+    async function commitBoms(bomsMap) {
+      const codes = Object.keys(bomsMap);
+      if (codes.length === 0) return;
+
+      const merged = Object.assign({}, State.boms, bomsMap);
+      for (const c of codes) {
+        if (!validCode(c)) return toast(`型號「${c}」含非法字元`, 'err');
+        const b = bomsMap[c];
+        if (!b.steps.length || !b.steps[0].inputs.length) return toast(`「${c}」首站至少需指定 1 項投入材料與大於 0 的數量`, 'err');
+        const cyc = detectCycle(c, merged);
+        if (cyc) return toast(`禁止儲存：偵測到循環參照 ${cyc.join(' → ')}`, 'err');
+      }
+
+      const missing = findMissingItems(bomsMap);
+      const ts = serverNow();
+      const updates = {};
+
+      // 1. 自動補建新料號主檔
+      missing.forEach(m => {
+        const ov = State.missingOverrides[m.code] || { name: m.code, type: m.guessType };
+        updates[`public_view/items/${m.code}`] = {
+          code: m.code,
+          name: (ov.name || m.code).trim(),
+          type: ov.type || m.guessType,
+          unit: '顆',
+          initialQty: 0,
+          whInitialQty: 0,
+          safetyStock: 20,
+          note: '由簡易填 BOM 工具自動建立',
+          archived: false,
+          updatedAt: ts
+        };
+      });
+
+      // 2. 寫入所有 BOM
+      codes.forEach(c => {
+        updates[`public_view/boms/${c}`] = bomsMap[c];
+      });
+
+      // 離線展示模式
+      if (State.isOffline) {
+        missing.forEach(m => { State.items[m.code] = updates[`public_view/items/${m.code}`]; });
+        codes.forEach(c => { State.boms[c] = bomsMap[c]; });
+        State.activeOutCode = codes[0];
+        refreshDatalists();
+        renderBomList();
+        renderPreview();
+        toast(`（離線模式）已暫存 ${codes.length} 張 BOM 與 ${missing.length} 個新料號！可點右上角匯出 CSV`, 'ok');
+        return;
+      }
+
+      if (!State.isAdmin || !State.user) {
+        return toast('請先點右上角「管理員 Gmail 登入」才能寫入正式雲端資料庫！', 'err');
+      }
+
+      // 3. 寫入 Audit Log、Sync Queue 與試算表同步旗標（完全符合 database.rules.json）
+      const logId = genId('LOGB');
+      const qId = genId('QB');
+      const logRec = {
+        logId,
+        action: 'BOM_UPDATE',
+        refTxId: codes.join(', ').slice(0, 80),
+        operatorEmail: State.user.email,
+        operatorAlias: State.alias,
+        customerOrTarget: '',
+        reason: `簡易填BOM更新 ${codes.length} 張配方（自動補建 ${missing.length} 料號）`,
+        serverTime: ts
+      };
+      updates[`private_console/audit_logs/${logId}`] = logRec;
+      updates[`private_console/sync_queue/${qId}`] = logRec;
+      updates['private_console/sync_flags/mirrorDirty'] = true;
+      if (missing.length > 0) updates['private_console/sync_flags/itemsDirty'] = true;
+
+      try {
+        await State.db.ref().update(updates);
+        State.activeOutCode = codes[0];
+        toast(`✅ 已同步儲存 ${codes.length} 張 BOM${missing.length ? ` 並自動補建 ${missing.length} 個新料號` : ''}！`, 'ok');
+      } catch (err) {
+        toast('雲端寫入失敗：' + err.message, 'err');
+      }
+    }
+
+    async function deleteCurrentBom() {
+      const code = document.getElementById('q-out-code').value.trim();
+      if (!code || !State.boms[code]) return toast('目前清單中無此張配方', 'err');
+      if (!confirm(`確定要刪除「${code}」的製程 BOM 配方嗎？（不會刪除歷史交易紀錄）`)) return;
+
+      if (State.isOffline) {
+        delete State.boms[code];
+        State.activeOutCode = '';
+        document.getElementById('q-out-code').value = '';
+        State.rows = bomToRows(null);
+        renderBomList();
+        renderQuickTable();
+        renderPreview();
+        return toast(`已刪除 ${code} BOM（離線模式）`);
+      }
+
+      if (!State.isAdmin) return toast('請先登入管理員 Gmail', 'err');
+      try {
+        await State.db.ref().update({
+          [`public_view/boms/${code}`]: null,
+          'private_console/sync_flags/mirrorDirty': true
+        });
+        State.activeOutCode = '';
+        document.getElementById('q-out-code').value = '';
+        toast(`已從雲端刪除「${code}」配方`, 'ok');
+      } catch (err) {
+        toast('刪除失敗：' + err.message, 'err');
+      }
+    }
+
+    function exportAllBomCsv() {
+      const header = ['產出型號', '站序', '製程名稱', '不良率(%)', '投入材料', '單位用量', '委外站', '沿用前批號'];
+      const lines = [header.join(',')];
+      Object.keys(State.boms).sort().forEach(code => {
+        const b = State.boms[code];
+        (b.steps || []).slice().sort((a, b2) => a.seq - b2.seq).forEach(st => {
+          const inputs = (st.inputs && st.inputs.length) ? st.inputs : [null];
+          inputs.forEach(inp => {
+            const cols = [
+              code, st.seq, st.processName, roundQty((Number(st.scrapRate) || 0) * 100),
+              inp ? inp.itemCode : '', inp ? inp.qtyPerUnit : 0,
+              st.isOutsourced ? 'TRUE' : 'FALSE', st.inheritLot !== false ? 'TRUE' : 'FALSE'
+            ].map(v => `"${String(v).replace(/"/g, '""')}"`);
+            lines.push(cols.join(','));
+          });
+        });
+      });
+      const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `製程BOM總表_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast('已匯出全部 BOM CSV', 'ok');
+    }
+
+    /* -------------------- Firebase 連線與管理員驗證 -------------------- */
+    async function verifyAdmin(user) {
+      if (!user || !user.email) {
+        State.user = null; State.isAdmin = false; updateAuthUi(); return;
+      }
+      const key = user.email.trim().toLowerCase().replace(/\./g, ',');
+      try {
+        const snap = await State.db.ref(`private_console/whitelist/${key}`).once('value');
+        const rec = snap.val();
+        if (rec && rec.active === true && rec.role === 'admin') {
+          State.user = user;
+          State.isAdmin = true;
+          State.alias = rec.alias || user.email.split('@')[0];
+          updateAuthUi();
+          toast(`已認證管理員：${State.alias}`, 'ok');
+        } else {
+          await State.auth.signOut();
+          toast('僅限白名單內「管理員 (admin)」可編輯 BOM', 'err');
+        }
+      } catch (err) {
+        await State.auth.signOut();
+        toast('驗證失敗：' + err.message, 'err');
+      }
+    }
+
+    function updateAuthUi() {
+      document.getElementById('btn-login').classList.toggle('hidden', State.isAdmin);
+      document.getElementById('user-box').classList.toggle('hidden', !State.isAdmin);
+      if (State.isAdmin) document.getElementById('user-label').textContent = `管理員：${State.alias}`;
+    }
+
+    function initApp() {
+      const unconfigured = !FIREBASE_CONFIG.databaseURL || FIREBASE_CONFIG.databaseURL.includes('YOUR_PROJECT_ID');
+      if (unconfigured || typeof firebase === 'undefined') {
+        State.isOffline = true;
+        document.getElementById('conn-status').textContent = '離線單機模式（填入 FIREBASE_CONFIG 即直連正式雲端系統）';
+        document.getElementById('btn-login').classList.add('hidden');
+        State.items = {
+          'A-RAW': { code: 'A-RAW', name: '共用原料 A', type: 'RAW' },
+          'B-RAW': { code: 'B-RAW', name: '外殼 B', type: 'RAW' },
+          'A-SEMI': { code: 'A-SEMI', name: 'A-半成品', type: 'SEMI' },
+          'D-FG': { code: 'D-FG', name: 'D 成品', type: 'FG' }
+        };
+        State.boms = {
+          'A-SEMI': {
+            outCode: 'A-SEMI', pattern: 'SINGLE_PROCESS', version: 1,
+            steps: [
+              { seq: 10, processName: '研磨', scrapRate: 0.05, isOutsourced: false, inheritLot: true, inputs: [{ itemCode: 'A-RAW', qtyPerUnit: 1 }] },
+              { seq: 20, processName: '雷雕', scrapRate: 0.02, isOutsourced: false, inheritLot: true, inputs: [] }
+            ]
+          },
+          'D-FG': {
+            outCode: 'D-FG', pattern: 'MULTI_SEMI', version: 1,
+            steps: [
+              { seq: 10, processName: '組裝', scrapRate: 0.02, isOutsourced: false, inheritLot: false, inputs: [{ itemCode: 'A-SEMI', qtyPerUnit: 2 }, { itemCode: 'B-RAW', qtyPerUnit: 1 }] },
+              { seq: 20, processName: '品檢', scrapRate: 0.01, isOutsourced: false, inheritLot: true, inputs: [] }
+            ]
+          }
+        };
+        refreshDatalists();
+        loadBomIntoEditor('D-FG');
+        return;
+      }
+
+      if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+      State.db = firebase.database();
+      State.auth = firebase.auth();
+
+      State.auth.onAuthStateChanged(u => verifyAdmin(u));
+
+      State.db.ref('public_view').on('value', snap => {
+        const val = snap.val() || {};
+        State.items = val.items || {};
+        State.boms = val.boms || {};
+        if (val.meta && Array.isArray(val.meta.processes)) {
+          State.processes = val.meta.processes.map(p => p.name).filter(Boolean);
+        }
+        document.getElementById('conn-status').textContent = `雲端已連線｜共 ${Object.keys(State.boms).length} 張 BOM、${Object.keys(State.items).length} 筆料號`;
+        refreshDatalists();
+        renderBomList();
+        if (!State.activeOutCode && Object.keys(State.boms).length > 0 && !document.getElementById('q-out-code').value) {
+          loadBomIntoEditor(Object.keys(State.boms).sort()[0]);
+        } else {
+          renderPreview();
+        }
+      });
+    }
+
+    /* -------------------- 事件綁定 -------------------- */
+    document.addEventListener('DOMContentLoaded', () => {
+      // 模式切換
+      document.querySelectorAll('[data-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-mode]').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          const m = btn.dataset.mode;
+          document.getElementById('view-quick').classList.toggle('hidden', m !== 'quick');
+          document.getElementById('view-excel').classList.toggle('hidden', m !== 'excel');
+        });
+      });
+
+      document.getElementById('bom-search').addEventListener('input', renderBomList);
+      document.getElementById('q-out-code').addEventListener('input', () => renderPreview());
+      document.getElementById('q-pattern').addEventListener('change', () => renderPreview());
+
+      document.getElementById('btn-new-bom').addEventListener('click', () => {
+        State.activeOutCode = '';
+        document.getElementById('q-out-code').value = '';
+        document.getElementById('q-out-code').focus();
+        State.rows = [{ seq: 10, processName: '研磨', scrapPct: 2, inputCode: '', qtyPerUnit: 1, isOutsourced: false, inheritLot: true }];
+        renderBomList();
+        renderQuickTable();
+        renderPreview();
+      });
+
+      document.getElementById('btn-clone-bom').addEventListener('click', () => {
+        const cur = document.getElementById('q-out-code').value.trim();
+        const next = prompt(`將「${cur || '目前草稿'}」的配方複製成哪一個新型號？`, cur ? `${cur}-NEW` : '');
+        if (!next || !next.trim()) return;
+        State.activeOutCode = '';
+        document.getElementById('q-out-code').value = next.trim();
+        renderBomList();
+        renderPreview();
+        toast(`已複製為「${next.trim()}」，微調後按儲存即可`, 'ok');
+      });
+
+      document.getElementById('btn-del-bom').addEventListener('click', deleteCurrentBom);
+      document.getElementById('btn-add-row').addEventListener('click', () => {
+        const last = State.rows[State.rows.length - 1] || { seq: 0, processName: '研磨', scrapPct: 2 };
+        State.rows.push({ seq: (Number(last.seq) || 0) + 10, processName: '清潔', scrapPct: 1, inputCode: '', qtyPerUnit: 0, isOutsourced: false, inheritLot: true });
+        renderQuickTable();
+        renderPreview();
+      });
+
+      document.getElementById('btn-sort-rows').addEventListener('click', () => {
+        State.rows.sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0));
+        renderQuickTable();
+        renderPreview();
+      });
+
+      document.getElementById('btn-save-single').addEventListener('click', () => {
+        const outCode = document.getElementById('q-out-code').value.trim();
+        if (!outCode) return toast('請先輸入產出型號', 'err');
+        const prevVer = (State.boms[outCode] && State.boms[outCode].version) || 0;
+        const bomObj = rowsToBomObject(outCode, document.getElementById('q-pattern').value, State.rows, prevVer);
+        commitBoms({ [outCode]: bomObj });
+      });
+
+      document.getElementById('btn-fill-sample').addEventListener('click', () => {
+        document.getElementById('excel-paste-area').value = [
+          '產出型號\t站序\t製程名稱\t不良率(%)\t投入材料\t單位用量',
+          'Y-FG\t10\t研磨\t3\tX-RAW\t1',
+          'Y-FG\t20\t清潔\t1\t\t0',
+          'A-SEMI\t10\t研磨\t5\tA-RAW\t1',
+          'A-SEMI\t20\t雷雕\t2\t\t0',
+          'D-FG\t10\t組裝\t2\tA-SEMI\t2',
+          'D-FG\t10\t組裝\t2\tB-RAW\t1',
+          'D-FG\t20\t品檢\t1\t\t0'
+        ].join('\n');
+        parseExcelText();
+      });
+
+      document.getElementById('btn-parse-excel').addEventListener('click', parseExcelText);
+      document.getElementById('btn-export-csv').addEventListener('click', exportAllBomCsv);
+
+      document.getElementById('btn-login').addEventListener('click', async () => {
+        if (!State.auth) return;
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        try {
+          const res = await State.auth.signInWithPopup(provider);
+          if (res && res.user) await verifyAdmin(res.user);
+        } catch (err) {
+          if (err.code !== 'auth/popup-closed-by-user') toast('登入失敗：' + err.message, 'err');
+        }
+      });
+
+      document.getElementById('btn-logout').addEventListener('click', async () => {
+        if (State.auth) await State.auth.signOut();
+        State.user = null; State.isAdmin = false; updateAuthUi();
+      });
+
+      initApp();
+    });
+  </script>
+</body>
+</html>
