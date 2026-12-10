@@ -287,15 +287,307 @@
 
   <!-- Toast 通知容器 -->
   <div id="toast-container" class="toast-container"></div>
-
-  <!-- Firebase Compat SDK (免建置工具，GitHub Pages 直接執行) -->
+<!-- Firebase Compat SDK (免建置工具，GitHub Pages 直接執行) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 
-  <!-- 第 2 部分核心引擎 -->
-  <script src="engine.js?v=4"></script>
-  <!-- 第 3 部分主控台與 BOM 編輯器（尚未放入時不影響公開檢視運行） -->
-  <script src="console.js" defer></script>
+  <!-- 第 2 部分核心引擎 & 第 3 部分主控台（版次重設回 V1） -->
+  <script src="engine.js?v=1"></script>
+  <script src="console.js?v=1" defer></script>
+
+  <!-- 全站數字欄自動算式計算機（支援 9*10 -> 90）＋ BOM 版次歸回 v1 -->
+  <script>
+  (function () {
+    /* ==================== 1. 安全四則運算解析器（不依賴 eval） ==================== */
+    function normalizeExpr(raw) {
+      return String(raw == null ? '' : raw)
+        .replace(/[×＊xX]/g, '*')
+        .replace(/[÷／]/g, '/')
+        .replace(/＋/g, '+')
+        .replace(/[－—]/g, '-')
+        .replace(/（/g, '(')
+        .replace(/）/g, ')')
+        .replace(/[＝=]+$/g, '')
+        .replace(/\s+/g, '');
+    }
+
+    function hasMathOp(raw) {
+      const s = normalizeExpr(raw);
+      if (!s) return false;
+      const body = s.replace(/^[+-]/, '');
+      return /[+\-*/()]/.test(body) || /[=＝]$/.test(String(raw || '').trim());
+    }
+
+    function evalMathExpr(raw) {
+      const s = normalizeExpr(raw);
+      if (!s || !/^[0-9.+\-*/()]+$/.test(s)) return null;
+      let pos = 0;
+
+      function parseExpr() {
+        let val = parseTerm();
+        if (val === null) return null;
+        while (pos < s.length && (s[pos] === '+' || s[pos] === '-')) {
+          const op = s[pos++];
+          const rhs = parseTerm();
+          if (rhs === null) return null;
+          val = op === '+' ? val + rhs : val - rhs;
+        }
+        return val;
+      }
+
+      function parseTerm() {
+        let val = parseFactor();
+        if (val === null) return null;
+        while (pos < s.length && (s[pos] === '*' || s[pos] === '/')) {
+          const op = s[pos++];
+          const rhs = parseFactor();
+          if (rhs === null) return null;
+          if (op === '/') {
+            if (Math.abs(rhs) < 1e-12) return null;
+            val = val / rhs;
+          } else {
+            val = val * rhs;
+          }
+        }
+        return val;
+      }
+
+      function parseFactor() {
+        if (pos >= s.length) return null;
+        if (s[pos] === '+') { pos++; return parseFactor(); }
+        if (s[pos] === '-') {
+          pos++;
+          const v = parseFactor();
+          return v === null ? null : -v;
+        }
+        if (s[pos] === '(') {
+          pos++;
+          const v = parseExpr();
+          if (v === null || s[pos] !== ')') return null;
+          pos++;
+          return v;
+        }
+        const start = pos;
+        let dots = 0;
+        while (pos < s.length && ((s[pos] >= '0' && s[pos] <= '9') || s[pos] === '.')) {
+          if (s[pos] === '.') dots++;
+          pos++;
+        }
+        if (pos === start || dots > 1) return null;
+        const token = s.slice(start, pos);
+        if (token === '.') return null;
+        const n = Number(token);
+        return Number.isFinite(n) ? n : null;
+      }
+
+      const res = parseExpr();
+      if (res === null || pos !== s.length || !Number.isFinite(res)) return null;
+      return Math.round(res * 10000) / 10000;
+    }
+
+    /* ==================== 2. 即時浮動試算提示條 ==================== */
+    let tipEl = null;
+    function getTipEl() {
+      if (!tipEl) {
+        tipEl = document.createElement('div');
+        tipEl.style.cssText =
+          'position:fixed; z-index:9999; pointer-events:none; display:none;' +
+          'background:#0f172a; color:#fff; padding:4px 10px; border-radius:8px;' +
+          'font-size:0.82rem; font-weight:700; box-shadow:0 6px 18px rgba(15,23,42,0.22);';
+        document.body.appendChild(tipEl);
+      }
+      return tipEl;
+    }
+
+    function showCalcTip(input) {
+      const tip = getTipEl();
+      const raw = input.value;
+      if (!hasMathOp(raw)) {
+        tip.style.display = 'none';
+        return;
+      }
+      const val = evalMathExpr(raw);
+      if (val === null) {
+        tip.textContent = '🧮 算式尚未完成...';
+        tip.style.background = '#9a3412';
+      } else {
+        tip.textContent = `🧮 = ${val}（按 Enter 或點空白套用）`;
+        tip.style.background = '#1e3a8a';
+      }
+      const rect = input.getBoundingClientRect();
+      tip.style.left = Math.max(8, rect.left) + 'px';
+      tip.style.top = (rect.bottom + 4) + 'px';
+      tip.style.display = 'block';
+    }
+
+    function hideCalcTip() {
+      if (tipEl) tipEl.style.display = 'none';
+    }
+
+    /* ==================== 3. 升級全站所有數字輸入框 ==================== */
+    function resolveMathInput(input) {
+      const raw = input.value.trim();
+      input.setCustomValidity('');
+      if (!raw) return true;
+
+      const val = evalMathExpr(raw);
+      if (val === null) {
+        input.setCustomValidity('請輸入正確的數字或算式（例如 9*10）');
+        return false;
+      }
+
+      if (input.dataset.calcMin !== '' && val < Number(input.dataset.calcMin)) {
+        input.value = String(val);
+        input.setCustomValidity(`數值不可小於 ${input.dataset.calcMin}`);
+        return false;
+      }
+      if (input.dataset.calcMax !== '' && val > Number(input.dataset.calcMax)) {
+        input.value = String(val);
+        input.setCustomValidity(`數值不可大於 ${input.dataset.calcMax}`);
+        return false;
+      }
+
+      const nextStr = String(val);
+      if (input.value !== nextStr) {
+        input.value = nextStr;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      return true;
+    }
+
+    function enhanceNumberInput(input) {
+      if (!input || input.tagName !== 'INPUT') return;
+      if (input.type !== 'number' || input.dataset.wmsCalc === '1') return;
+
+      input.dataset.wmsCalc = '1';
+      input.dataset.calcMin = input.getAttribute('min') || '';
+      input.dataset.calcMax = input.getAttribute('max') || '';
+
+      // 轉為 text 才能輸入 * / + - ( ) 與全形 × ＊，同時保留原樣式與 required
+      input.type = 'text';
+      input.removeAttribute('min');
+      input.removeAttribute('max');
+      input.removeAttribute('step');
+      input.autocomplete = 'off';
+      if (!input.title) input.title = '支援直接輸入算式，例如 9*10 或 12*8+4';
+
+      input.addEventListener('input', () => {
+        input.setCustomValidity('');
+        showCalcTip(input);
+      });
+
+      input.addEventListener('focus', () => showCalcTip(input));
+
+      input.addEventListener('blur', () => {
+        hideCalcTip();
+        resolveMathInput(input);
+      });
+
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && hasMathOp(input.value)) {
+          e.preventDefault();
+          if (resolveMathInput(input)) {
+            hideCalcTip();
+          } else {
+            input.reportValidity();
+          }
+        }
+      });
+    }
+
+    function scanNumberInputs(root) {
+      if (!root || !root.querySelectorAll) return;
+      if (root.tagName === 'INPUT') { enhanceNumberInput(root); return; }
+      root.querySelectorAll('input[type="number"]').forEach(enhanceNumberInput);
+    }
+
+    // 送出表單前攔截，確保還沒按 Enter 就算出最終數字
+    document.addEventListener('submit', e => {
+      const form = e.target;
+      if (!form || !form.querySelectorAll) return;
+      const calcInputs = form.querySelectorAll('input[data-wms-calc="1"]');
+      for (const inp of calcInputs) {
+        if (!resolveMathInput(inp)) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          inp.reportValidity();
+          return;
+        }
+      }
+      hideCalcTip();
+    }, true);
+
+    /* ==================== 4. BOM 卡片一鍵「↺ 歸回 v1」按鈕 ==================== */
+    function injectBomResetV1Buttons() {
+      const S = window.AppState;
+      const E = window.AppEngine;
+      const box = document.getElementById('public-bom-viewer');
+      if (!box || !S || !S.auth || !S.auth.isAuthorized || S.auth.role !== 'admin') return;
+
+      box.querySelectorAll('.bom-card-admin-bar').forEach(bar => {
+        if (bar.querySelector('[data-reset-v1]')) return;
+        const editBtn = bar.querySelector('[data-card-edit-bom]');
+        if (!editBtn) return;
+        const outCode = editBtn.dataset.cardEditBom;
+        const bom = S.boms && S.boms[outCode];
+        if (!bom || (Number(bom.version) || 1) <= 1) return;
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-outline btn-sm';
+        btn.dataset.resetV1 = outCode;
+        btn.textContent = '↺ 版次歸回 v1';
+        btn.addEventListener('click', async () => {
+          if (!confirm(`確定將「${outCode}」的 BOM 版次從 v${bom.version} 重設回 v1 嗎？`)) return;
+          try {
+            // 若編輯器正開著先關閉，避免舊草稿覆蓋回高版次
+            const closeBtn = document.getElementById('btn-bom-close');
+            if (closeBtn) closeBtn.click();
+
+            if (S.isDemoMode) {
+              S.boms[outCode].version = 1;
+              E.recomputeAndRender();
+            } else if (S.db) {
+              await S.db.ref().update({
+                [`public_view/boms/${outCode}/version`]: 1,
+                'private_console/sync_flags/mirrorDirty': true
+              });
+            }
+            E.showToast(`「${outCode}」版次已歸回 v1！`, 'success');
+          } catch (err) {
+            E.showToast('重設版次失敗：' + err.message, 'error');
+          }
+        });
+        bar.insertBefore(btn, bar.firstChild);
+      });
+    }
+
+    function bootEnhancers() {
+      scanNumberInputs(document);
+      injectBomResetV1Buttons();
+      const obs = new MutationObserver(mutations => {
+        let touched = false;
+        mutations.forEach(m => {
+          m.addedNodes.forEach(node => {
+            if (node && node.nodeType === 1) {
+              scanNumberInputs(node);
+              touched = true;
+            }
+          });
+        });
+        if (touched) injectBomResetV1Buttons();
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bootEnhancers);
+    } else {
+      bootEnhancers();
+    }
+  })();
+  </script>
 </body>
 </html>
