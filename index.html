@@ -7,38 +7,27 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="mode-desktop">
-  <!-- 模擬試算頂部警示條 -->
   <div id="whatif-banner" class="whatif-banner hidden">
-    <span>🧪 <strong>模擬試算（What-if）運作中</strong> — 目前僅於瀏覽器記憶體模擬，不會更動 Firebase 與試算表正式帳目</span>
-    <button type="button" class="btn btn-sm btn-light" id="btn-exit-whatif">退出並清除模擬</button>
+    <span>🧪 <strong>模擬試算中</strong>（僅供試算，不影響正式帳目）</span>
+    <button type="button" class="btn btn-sm btn-light" id="btn-exit-whatif">退出模擬</button>
   </div>
 
-  <!-- 本機展示模式提示條 -->
   <div id="demo-banner" class="demo-banner hidden">
-    <span>📦 <strong>本機展示模式</strong>（尚未填入 Firebase 設定，目前顯示內建範例資料；填入 engine.js 的 FIREBASE_CONFIG 後即連線正式資料庫）</span>
+    <span>📦 <strong>本機展示模式</strong>（尚未設定 Firebase，目前為範例資料）</span>
   </div>
 
-  <!-- 頂部導覽列 -->
   <header class="topbar">
     <div class="topbar-left">
       <div class="brand-logo">🏭</div>
       <div>
         <h1 class="brand-title">現場物料與製程</h1>
-        <div class="brand-sub" id="sync-status-text">連線初始化中...</div>
+        <div class="brand-sub" id="sync-status-text">連線中...</div>
       </div>
     </div>
 
     <div class="topbar-right">
-      <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-mode" title="手動切換電腦版 / 手機版">
-        📱 切換手機版
-      </button>
-
-      <!-- 未登入顯示 -->
-      <button type="button" class="btn btn-primary btn-sm" id="btn-login-console">
-        🔐 主控台登入 (Gmail)
-      </button>
-
-      <!-- 已登入主控台顯示 -->
+      <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-mode">📱 手機版</button>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-login-console">🔐 主控台登入</button>
       <div id="auth-user-box" class="auth-user-box hidden">
         <span class="role-badge" id="auth-role-badge">操作員</span>
         <span class="user-alias" id="auth-user-alias">--</span>
@@ -47,7 +36,6 @@
     </div>
   </header>
 
-  <!-- 主分頁導覽列 -->
   <nav class="main-nav" id="main-nav">
     <button type="button" class="nav-tab active" data-tab="inventory">📊 即時庫存</button>
     <button type="button" class="nav-tab" data-tab="readiness">🚦 出貨評估</button>
@@ -55,59 +43,53 @@
     <button type="button" class="nav-tab" data-tab="trace">🔍 批號追溯</button>
     <button type="button" class="nav-tab" data-tab="bom">🧩 製程 BOM</button>
 
-    <!-- 登入白名單主控台後解鎖 -->
     <button type="button" class="nav-tab console-only hidden" data-tab="field">⚡ 現場登錄</button>
-    <button type="button" class="nav-tab console-only hidden" data-tab="ledger">📑 流水帳/作廢</button>
-    <button type="button" class="nav-tab admin-only hidden" data-tab="admin">🛡️ 主控台管理</button>
+    <button type="button" class="nav-tab console-only hidden" data-tab="ledger">📑 流水帳</button>
+    <button type="button" class="nav-tab admin-only hidden" data-tab="admin">🛡️ 主控台</button>
   </nav>
 
-  <!-- 主內容區 -->
   <main class="container">
-    <!-- 全局紅黃綠燈 KPI 摘要列 -->
     <section class="kpi-grid" id="kpi-summary">
       <div class="kpi-card kpi-red" id="kpi-red-card">
-        <div class="kpi-label">🔴 缺料／異常警報</div>
+        <div class="kpi-label">🔴 缺料／異常</div>
         <div class="kpi-value" id="kpi-red-count">0</div>
-        <div class="kpi-desc" id="kpi-red-desc">尚無紅燈排程或負庫存</div>
+        <div class="kpi-desc" id="kpi-red-desc">無異常</div>
       </div>
       <div class="kpi-card kpi-yellow">
-        <div class="kpi-label">🟡 損耗風險／低安全量</div>
+        <div class="kpi-label">🟡 風險／低安全量</div>
         <div class="kpi-value" id="kpi-yellow-count">0</div>
-        <div class="kpi-desc">建議提前備料或留意良率</div>
+        <div class="kpi-desc">需留意備料</div>
       </div>
       <div class="kpi-card kpi-green">
-        <div class="kpi-label">🟢 備料數</div>
+        <div class="kpi-label">🟢 備料充足</div>
         <div class="kpi-value" id="kpi-green-count">0</div>
-        <div class="kpi-desc">含不良率緩衝皆足量</div>
+        <div class="kpi-desc">可正常出貨</div>
       </div>
       <div class="kpi-card kpi-blue">
-        <div class="kpi-label">⚙️ 站間在製品 (WIP)</div>
+        <div class="kpi-label">⚙️ 站間 WIP</div>
         <div class="kpi-value" id="kpi-wip-count">0</div>
-        <div class="kpi-desc" id="kpi-rework-desc">待重工池：0</div>
+        <div class="kpi-desc" id="kpi-rework-desc">待重工：0</div>
       </div>
     </section>
 
-    <!-- ==================== TAB 1：即時庫存與 WIP ==================== -->
+    <!-- TAB 1：即時庫存與 WIP -->
     <section id="panel-inventory" class="tab-panel active">
       <div class="panel-header">
-        <div>
-          <h2>即時庫存與站間 WIP 總表</h2>
-          <p class="muted">公開檢視已自動去識別化；庫存數字即時彙總期初、進貨、報工扣料與作廢沖銷。</p>
-        </div>
+        <h2>即時庫存總表</h2>
         <div class="panel-actions">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-export-csv">⬇️ 匯出目前篩選 CSV</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-export-csv">⬇️ 匯出 CSV</button>
         </div>
       </div>
 
       <div class="filter-bar">
-        <input type="text" id="inv-search" class="input" placeholder="搜尋型號、品名、批號或備註..." />
+        <input type="text" id="inv-search" class="input" placeholder="搜尋型號、圖號、料號、批號..." />
         <div class="chip-group" id="inv-type-chips">
           <button type="button" class="chip active" data-filter="ALL">全部</button>
-          <button type="button" class="chip" data-filter="RAW">原料 RAW</button>
-          <button type="button" class="chip" data-filter="SEMI">半成品 SEMI</button>
-          <button type="button" class="chip" data-filter="FG">成品 FG</button>
-          <button type="button" class="chip chip-danger" data-filter="ALERT">只看異常／低庫存</button>
-          <button type="button" class="chip" data-filter="WIP">只看有 WIP</button>
+          <button type="button" class="chip" data-filter="RAW">原料</button>
+          <button type="button" class="chip" data-filter="SEMI">半成品</button>
+          <button type="button" class="chip" data-filter="FG">成品</button>
+          <button type="button" class="chip chip-danger" data-filter="ALERT">異常/低庫存</button>
+          <button type="button" class="chip" data-filter="WIP">有 WIP</button>
         </div>
       </div>
 
@@ -119,9 +101,9 @@
               <th>類別</th>
               <th class="num">即時可用</th>
               <th class="num">安全庫存</th>
-              <th>狀態燈號</th>
-              <th>站間 WIP / 待重工</th>
-              <th>現有批號餘量</th>
+              <th>狀態</th>
+              <th>站間 WIP</th>
+              <th>批號餘量</th>
             </tr>
           </thead>
           <tbody id="inv-tbody"></tbody>
@@ -129,465 +111,147 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 2：出貨齊料評估 ==================== -->
+    <!-- TAB 2：出貨評估 -->
     <section id="panel-readiness" class="tab-panel">
       <div class="panel-header">
-        <div>
-          <h2>出貨排程評估（多階倒推含 WIP 與製程損耗）</h2>
-          <p class="muted">依預計出貨日與優先序預扣共用料池；由最終站倒推至原料，先抵成品現貨與站間 WIP 再算各站良率。</p>
-        </div>
+        <h2>出貨排程評估</h2>
         <div class="panel-actions">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-goto-whatif">🧪 帶入模擬試算</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-goto-whatif">🧪 模擬試算</button>
         </div>
       </div>
-
       <div id="readiness-list" class="card-stack"></div>
     </section>
 
-    <!-- ==================== TAB 3：What-if 模擬試算沙盒 ==================== -->
+    <!-- TAB 3：模擬試算 -->
     <section id="panel-whatif" class="tab-panel">
       <div class="panel-header">
-        <div>
-          <h2>模擬試算 </h2>
-          <p class="muted">自由測試「臨時插急單」、「模擬原料提早進貨」或「某站不良率惡化」，即時查看對既有排程的搶料衝擊。</p>
-        </div>
+        <h2>模擬試算</h2>
         <div class="panel-actions">
-          <button type="button" class="btn btn-danger btn-sm" id="btn-reset-whatif">🔄 重置全部模擬參數</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btn-reset-whatif">🔄 重置模擬</button>
         </div>
       </div>
 
       <div class="whatif-grid">
-        <!-- 1. 模擬插單 -->
         <div class="card">
-          <h3>1. 模擬新增急單／出貨排程</h3>
+          <h3>1. 模擬插單</h3>
           <div class="form-row">
-            <label>型號（成品或半成品）</label>
+            <label>型號</label>
             <select id="wf-order-item" class="input"></select>
           </div>
           <div class="form-row-2">
             <div>
-              <label>模擬數量</label>
+              <label>數量</label>
               <input type="number" id="wf-order-qty" class="input" min="1" value="30" />
             </div>
             <div>
-              <label>預計出貨日</label>
+              <label>出貨日</label>
               <input type="date" id="wf-order-date" class="input" />
             </div>
           </div>
           <div class="form-row">
-            <label>優先權（數字越小越先搶料）</label>
+            <label>優先權</label>
             <input type="number" id="wf-order-priority" class="input" min="1" max="99" value="1" />
           </div>
-          <button type="button" class="btn btn-primary btn-block" id="btn-wf-add-order">＋ 加入模擬排程</button>
+          <button type="button" class="btn btn-primary btn-block" id="btn-wf-add-order">＋ 加入排程</button>
           <ul id="wf-order-list" class="mini-list"></ul>
         </div>
 
-        <!-- 2. 模擬進貨補料 -->
         <div class="card">
-          <h3>2. 模擬原料／半成品進貨</h3>
+          <h3>2. 模擬補料</h3>
           <div class="form-row">
-            <label>補充料號</label>
+            <label>料號</label>
             <select id="wf-stock-item" class="input"></select>
           </div>
           <div class="form-row">
-            <label>模擬增加庫存數量</label>
+            <label>增加數量</label>
             <input type="number" id="wf-stock-qty" class="input" value="100" />
           </div>
-          <button type="button" class="btn btn-primary btn-block" id="btn-wf-add-stock">＋ 加入模擬庫存</button>
+          <button type="button" class="btn btn-primary btn-block" id="btn-wf-add-stock">＋ 加入庫存</button>
           <ul id="wf-stock-list" class="mini-list"></ul>
         </div>
 
-        <!-- 3. 模擬不良率變動 -->
         <div class="card">
-          <h3>3. 模擬製程不良率異常</h3>
+          <h3>3. 模擬不良率</h3>
           <div class="form-row">
-            <label>選擇配方與站別</label>
+            <label>配方與站別</label>
             <select id="wf-scrap-target" class="input"></select>
           </div>
           <div class="form-row">
-            <label>模擬不良率（%）</label>
+            <label>不良率 (%)</label>
             <input type="number" id="wf-scrap-rate" class="input" min="0" max="90" step="0.5" value="10" />
           </div>
-          <button type="button" class="btn btn-primary btn-block" id="btn-wf-add-scrap">＋ 套用模擬良率</button>
+          <button type="button" class="btn btn-primary btn-block" id="btn-wf-add-scrap">＋ 套用不良率</button>
           <ul id="wf-scrap-list" class="mini-list"></ul>
         </div>
       </div>
 
-      <h3 class="section-subtitle">模擬後全廠排程齊料衝擊結果</h3>
+      <h3 class="section-subtitle">模擬結果</h3>
       <div id="whatif-result-list" class="card-stack"></div>
     </section>
 
-    <!-- ==================== TAB 4：雙向批號追溯 ==================== -->
+    <!-- TAB 4：批號追溯 -->
     <section id="panel-trace" class="tab-panel">
       <div class="panel-header">
-        <div>
-          <h2>批號追溯查詢</h2>
-          <p class="muted">輸入成品批號可<strong>反向追查</strong>各階製程與最底層原料；輸入瑕疵原料批號可<strong>正向攔截</strong>已流出至下一端的成品。</p>
-        </div>
+        <h2>批號追溯</h2>
       </div>
 
       <div class="card trace-search-card">
         <div class="trace-input-row">
-          <input type="text" id="trace-lot-input" class="input" list="trace-lot-datalist" placeholder="輸入或選擇原料批號／生產批號（例如 LOT-A01）..." />
+          <input type="text" id="trace-lot-input" class="input" list="trace-lot-datalist" placeholder="輸入或選擇批號..." />
           <datalist id="trace-lot-datalist"></datalist>
-          <button type="button" class="btn btn-primary" id="btn-run-trace">🔍 立即雙向追溯</button>
+          <button type="button" class="btn btn-primary" id="btn-run-trace">🔍 查詢</button>
         </div>
         <div class="quick-lot-chips" id="quick-lot-chips"></div>
       </div>
 
       <div id="trace-output" class="trace-output">
-        <div class="empty-state">請輸入批號或點擊上方快速批號標籤開始追溯。</div>
+        <div class="empty-state">請輸入批號開始查詢。</div>
       </div>
     </section>
 
-    <!-- ==================== TAB 5：製程 BOM（唯讀檢視 ＋ 管理員編輯器掛載點） ==================== -->
+    <!-- TAB 5：製程 BOM -->
     <section id="panel-bom" class="tab-panel">
       <div class="panel-header">
-        <div>
-          <h2>多階製程 BOM 配方總覽</h2>
-          <p class="muted">支援單料多製程、多料直接組裝與多製程半成品複合組裝；管理員登入主控台後可在此直接視覺化編輯。</p>
-        </div>
+        <h2>製程 BOM</h2>
       </div>
-
-      <!-- 第 3 部分 console.js 管理員 BOM 編輯器掛載區 -->
       <div id="console-bom-mount" class="hidden"></div>
-
-      <!-- 公開唯讀 BOM 卡片與展階檢視 -->
       <div id="public-bom-viewer" class="bom-viewer-grid"></div>
     </section>
 
-    <!-- ==================== 第 3 部分 console.js 專屬主控台分頁 ==================== -->
+    <!-- 主控台分頁 -->
     <section id="panel-field" class="tab-panel console-only hidden">
-      <div id="console-field-mount">
-        <div class="empty-state">請載入第 3 部分 <code>console.js</code> 以啟用現場登錄表單。</div>
-      </div>
+      <div id="console-field-mount"><div class="empty-state">載入中...</div></div>
     </section>
 
     <section id="panel-ledger" class="tab-panel console-only hidden">
-      <div id="console-ledger-mount">
-        <div class="empty-state">請載入第 3 部分 <code>console.js</code> 以啟用流水帳與作廢沖銷功能。</div>
-      </div>
+      <div id="console-ledger-mount"><div class="empty-state">載入中...</div></div>
     </section>
 
     <section id="panel-admin" class="tab-panel admin-only hidden">
-      <div id="console-admin-mount">
-        <div class="empty-state">請載入第 3 部分 <code>console.js</code> 以啟用白名單權限與 Audit Log 管理。</div>
-      </div>
+      <div id="console-admin-mount"><div class="empty-state">載入中...</div></div>
     </section>
   </main>
 
-  <!-- 手機現場版底部快捷導覽列 -->
   <footer class="mobile-bottom-nav" id="mobile-bottom-nav">
     <button type="button" class="mnav-btn active" data-tab="inventory">📊<span>庫存</span></button>
-    <button type="button" class="mnav-btn" data-tab="readiness">🚦<span>備料</span></button>
+    <button type="button" class="mnav-btn" data-tab="readiness">🚦<span>評估</span></button>
     <button type="button" class="mnav-btn console-only hidden" data-tab="field">⚡<span>登錄</span></button>
     <button type="button" class="mnav-btn" data-tab="trace">🔍<span>追溯</span></button>
     <button type="button" class="mnav-btn" data-tab="whatif">🧪<span>試算</span></button>
   </footer>
 
-  <!-- Toast 通知容器 -->
   <div id="toast-container" class="toast-container"></div>
-<!-- Firebase Compat SDK (免建置工具，GitHub Pages 直接執行) -->
+
+  <!-- Firebase Compat SDK -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 
-  <!-- 第 2 部分核心引擎 & 第 3 部分主控台（版次重設回 V1） -->
+  <!-- SheetJS：直接讀取電腦 Excel (.xlsx/.xls/.csv) 與下載範本 -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+  <!-- 核心引擎 & 主控台 -->
   <script src="engine.js?v=1"></script>
   <script src="console.js?v=1" defer></script>
-
-  <!-- 全站數字欄自動算式計算機（支援 9*10 -> 90）＋ BOM 版次歸回 v1 -->
-  <script>
-  (function () {
-    /* ==================== 1. 安全四則運算解析器（不依賴 eval） ==================== */
-    function normalizeExpr(raw) {
-      return String(raw == null ? '' : raw)
-        .replace(/[×＊xX]/g, '*')
-        .replace(/[÷／]/g, '/')
-        .replace(/＋/g, '+')
-        .replace(/[－—]/g, '-')
-        .replace(/（/g, '(')
-        .replace(/）/g, ')')
-        .replace(/[＝=]+$/g, '')
-        .replace(/\s+/g, '');
-    }
-
-    function hasMathOp(raw) {
-      const s = normalizeExpr(raw);
-      if (!s) return false;
-      const body = s.replace(/^[+-]/, '');
-      return /[+\-*/()]/.test(body) || /[=＝]$/.test(String(raw || '').trim());
-    }
-
-    function evalMathExpr(raw) {
-      const s = normalizeExpr(raw);
-      if (!s || !/^[0-9.+\-*/()]+$/.test(s)) return null;
-      let pos = 0;
-
-      function parseExpr() {
-        let val = parseTerm();
-        if (val === null) return null;
-        while (pos < s.length && (s[pos] === '+' || s[pos] === '-')) {
-          const op = s[pos++];
-          const rhs = parseTerm();
-          if (rhs === null) return null;
-          val = op === '+' ? val + rhs : val - rhs;
-        }
-        return val;
-      }
-
-      function parseTerm() {
-        let val = parseFactor();
-        if (val === null) return null;
-        while (pos < s.length && (s[pos] === '*' || s[pos] === '/')) {
-          const op = s[pos++];
-          const rhs = parseFactor();
-          if (rhs === null) return null;
-          if (op === '/') {
-            if (Math.abs(rhs) < 1e-12) return null;
-            val = val / rhs;
-          } else {
-            val = val * rhs;
-          }
-        }
-        return val;
-      }
-
-      function parseFactor() {
-        if (pos >= s.length) return null;
-        if (s[pos] === '+') { pos++; return parseFactor(); }
-        if (s[pos] === '-') {
-          pos++;
-          const v = parseFactor();
-          return v === null ? null : -v;
-        }
-        if (s[pos] === '(') {
-          pos++;
-          const v = parseExpr();
-          if (v === null || s[pos] !== ')') return null;
-          pos++;
-          return v;
-        }
-        const start = pos;
-        let dots = 0;
-        while (pos < s.length && ((s[pos] >= '0' && s[pos] <= '9') || s[pos] === '.')) {
-          if (s[pos] === '.') dots++;
-          pos++;
-        }
-        if (pos === start || dots > 1) return null;
-        const token = s.slice(start, pos);
-        if (token === '.') return null;
-        const n = Number(token);
-        return Number.isFinite(n) ? n : null;
-      }
-
-      const res = parseExpr();
-      if (res === null || pos !== s.length || !Number.isFinite(res)) return null;
-      return Math.round(res * 10000) / 10000;
-    }
-
-    /* ==================== 2. 即時浮動試算提示條 ==================== */
-    let tipEl = null;
-    function getTipEl() {
-      if (!tipEl) {
-        tipEl = document.createElement('div');
-        tipEl.style.cssText =
-          'position:fixed; z-index:9999; pointer-events:none; display:none;' +
-          'background:#0f172a; color:#fff; padding:4px 10px; border-radius:8px;' +
-          'font-size:0.82rem; font-weight:700; box-shadow:0 6px 18px rgba(15,23,42,0.22);';
-        document.body.appendChild(tipEl);
-      }
-      return tipEl;
-    }
-
-    function showCalcTip(input) {
-      const tip = getTipEl();
-      const raw = input.value;
-      if (!hasMathOp(raw)) {
-        tip.style.display = 'none';
-        return;
-      }
-      const val = evalMathExpr(raw);
-      if (val === null) {
-        tip.textContent = '🧮 算式尚未完成...';
-        tip.style.background = '#9a3412';
-      } else {
-        tip.textContent = `🧮 = ${val}（按 Enter 或點空白套用）`;
-        tip.style.background = '#1e3a8a';
-      }
-      const rect = input.getBoundingClientRect();
-      tip.style.left = Math.max(8, rect.left) + 'px';
-      tip.style.top = (rect.bottom + 4) + 'px';
-      tip.style.display = 'block';
-    }
-
-    function hideCalcTip() {
-      if (tipEl) tipEl.style.display = 'none';
-    }
-
-    /* ==================== 3. 升級全站所有數字輸入框 ==================== */
-    function resolveMathInput(input) {
-      const raw = input.value.trim();
-      input.setCustomValidity('');
-      if (!raw) return true;
-
-      const val = evalMathExpr(raw);
-      if (val === null) {
-        input.setCustomValidity('請輸入正確的數字或算式（例如 9*10）');
-        return false;
-      }
-
-      if (input.dataset.calcMin !== '' && val < Number(input.dataset.calcMin)) {
-        input.value = String(val);
-        input.setCustomValidity(`數值不可小於 ${input.dataset.calcMin}`);
-        return false;
-      }
-      if (input.dataset.calcMax !== '' && val > Number(input.dataset.calcMax)) {
-        input.value = String(val);
-        input.setCustomValidity(`數值不可大於 ${input.dataset.calcMax}`);
-        return false;
-      }
-
-      const nextStr = String(val);
-      if (input.value !== nextStr) {
-        input.value = nextStr;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-      return true;
-    }
-
-    function enhanceNumberInput(input) {
-      if (!input || input.tagName !== 'INPUT') return;
-      if (input.type !== 'number' || input.dataset.wmsCalc === '1') return;
-
-      input.dataset.wmsCalc = '1';
-      input.dataset.calcMin = input.getAttribute('min') || '';
-      input.dataset.calcMax = input.getAttribute('max') || '';
-
-      // 轉為 text 才能輸入 * / + - ( ) 與全形 × ＊，同時保留原樣式與 required
-      input.type = 'text';
-      input.removeAttribute('min');
-      input.removeAttribute('max');
-      input.removeAttribute('step');
-      input.autocomplete = 'off';
-      if (!input.title) input.title = '支援直接輸入算式，例如 9*10 或 12*8+4';
-
-      input.addEventListener('input', () => {
-        input.setCustomValidity('');
-        showCalcTip(input);
-      });
-
-      input.addEventListener('focus', () => showCalcTip(input));
-
-      input.addEventListener('blur', () => {
-        hideCalcTip();
-        resolveMathInput(input);
-      });
-
-      input.addEventListener('keydown', e => {
-        if (e.key === 'Enter' && hasMathOp(input.value)) {
-          e.preventDefault();
-          if (resolveMathInput(input)) {
-            hideCalcTip();
-          } else {
-            input.reportValidity();
-          }
-        }
-      });
-    }
-
-    function scanNumberInputs(root) {
-      if (!root || !root.querySelectorAll) return;
-      if (root.tagName === 'INPUT') { enhanceNumberInput(root); return; }
-      root.querySelectorAll('input[type="number"]').forEach(enhanceNumberInput);
-    }
-
-    // 送出表單前攔截，確保還沒按 Enter 就算出最終數字
-    document.addEventListener('submit', e => {
-      const form = e.target;
-      if (!form || !form.querySelectorAll) return;
-      const calcInputs = form.querySelectorAll('input[data-wms-calc="1"]');
-      for (const inp of calcInputs) {
-        if (!resolveMathInput(inp)) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          inp.reportValidity();
-          return;
-        }
-      }
-      hideCalcTip();
-    }, true);
-
-    /* ==================== 4. BOM 卡片一鍵「↺ 歸回 v1」按鈕 ==================== */
-    function injectBomResetV1Buttons() {
-      const S = window.AppState;
-      const E = window.AppEngine;
-      const box = document.getElementById('public-bom-viewer');
-      if (!box || !S || !S.auth || !S.auth.isAuthorized || S.auth.role !== 'admin') return;
-
-      box.querySelectorAll('.bom-card-admin-bar').forEach(bar => {
-        if (bar.querySelector('[data-reset-v1]')) return;
-        const editBtn = bar.querySelector('[data-card-edit-bom]');
-        if (!editBtn) return;
-        const outCode = editBtn.dataset.cardEditBom;
-        const bom = S.boms && S.boms[outCode];
-        if (!bom || (Number(bom.version) || 1) <= 1) return;
-
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'btn btn-outline btn-sm';
-        btn.dataset.resetV1 = outCode;
-        btn.textContent = '↺ 版次歸回 v1';
-        btn.addEventListener('click', async () => {
-          if (!confirm(`確定將「${outCode}」的 BOM 版次從 v${bom.version} 重設回 v1 嗎？`)) return;
-          try {
-            // 若編輯器正開著先關閉，避免舊草稿覆蓋回高版次
-            const closeBtn = document.getElementById('btn-bom-close');
-            if (closeBtn) closeBtn.click();
-
-            if (S.isDemoMode) {
-              S.boms[outCode].version = 1;
-              E.recomputeAndRender();
-            } else if (S.db) {
-              await S.db.ref().update({
-                [`public_view/boms/${outCode}/version`]: 1,
-                'private_console/sync_flags/mirrorDirty': true
-              });
-            }
-            E.showToast(`「${outCode}」版次已歸回 v1！`, 'success');
-          } catch (err) {
-            E.showToast('重設版次失敗：' + err.message, 'error');
-          }
-        });
-        bar.insertBefore(btn, bar.firstChild);
-      });
-    }
-
-    function bootEnhancers() {
-      scanNumberInputs(document);
-      injectBomResetV1Buttons();
-      const obs = new MutationObserver(mutations => {
-        let touched = false;
-        mutations.forEach(m => {
-          m.addedNodes.forEach(node => {
-            if (node && node.nodeType === 1) {
-              scanNumberInputs(node);
-              touched = true;
-            }
-          });
-        });
-        if (touched) injectBomResetV1Buttons();
-      });
-      obs.observe(document.body, { childList: true, subtree: true });
-    }
-
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', bootEnhancers);
-    } else {
-      bootEnhancers();
-    }
-  })();
-  </script>
 </body>
 </html>
