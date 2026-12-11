@@ -1443,7 +1443,7 @@ window.AppConsole = (function () {
             </span>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-jump-calendar-top">📅 開啟出貨月曆</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-jump-calendar-top">📅 出貨排程</button>
             <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-rem-fold">${CState.reminderCollapsed ? '展開明細' : '收合'}</button>
           </div>
         </div>
@@ -1542,8 +1542,8 @@ window.AppConsole = (function () {
     panel.innerHTML = `
       <div class="panel-header">
         <div>
-          <h2>📅 公開出貨排程月曆（全員可查閱）</h2>
-          <p class="muted">出貨日 1 週前自動提醒，並即時顯示全廠出貨數是否足夠；點選月曆上任一張訂單可展開該訂單全部產品的即時備料狀況。</p>
+          <h2>📅 出貨排程（全員可查閱）</h2>
+          <p class="muted">出貨日 1 週前自動提醒，並即時顯示全廠出貨數是否足夠；點選可展開該訂單即時備料狀況。</p>
         </div>
         ${isAdmin ? `<button type="button" class="btn btn-primary btn-sm" id="btn-cal-goto-admin-sched">＋ 管理／新增訂單排程</button>` : ''}
       </div>
@@ -3486,7 +3486,7 @@ window.AppConsole = (function () {
     ];
 
     mount.innerHTML = `
-      <div class="panel-header"><div><h2>🛡️ 管理員主控台</h2><p class="muted">一張訂單可同時填入多項產品，並同步顯示於公開「📅 出貨月曆」與 7 天前提醒列。</p></div></div>
+      <div class="panel-header"><div><h2>🛡️ 管理員主控台</h2><p class="muted">一張訂單可同時填入多項產品。</p></div></div>
       <div class="subtab-bar">${tabs.map(t => `<button type="button" class="subtab-btn ${CState.adminSubTab === t.id ? 'active' : ''}" data-admintab="${t.id}">${t.label}</button>`).join('')}</div>
       <div id="admin-sub-content"></div>`;
 
@@ -3581,7 +3581,7 @@ window.AppConsole = (function () {
             <div id="sc-lines-wrap"></div>
           </div>
 
-          <button type="submit" class="btn btn-primary btn-block">＋ 建立整張訂單排程（同步公開月曆與試算表）</button>
+          <button type="submit" class="btn btn-primary btn-block">＋ 建立整張訂單排程</button>
         </form>
       </div>
 
@@ -3678,7 +3678,7 @@ window.AppConsole = (function () {
 
       try {
         await commitMultiPath(updates);
-        E.showToast(`訂單「${orderNo}」（共 ${parsedLines.length} 項產品）已建立並同步月曆！`, 'success');
+        E.showToast(`訂單「${orderNo}」（共 ${parsedLines.length} 項產品）已建立！`, 'success');
         renderAdminPanel();
       } catch (err) {
         E.showToast('建立排程失敗：' + err.message, 'error');
@@ -3876,7 +3876,7 @@ window.AppConsole = (function () {
       try {
         await commitMultiPath(updates);
         wrap.remove();
-        E.showToast(`訂單「${newOrderNo}」已更新，月曆與試算表將同步刷新！`, 'success');
+        E.showToast(`訂單「${newOrderNo}」已更新！`, 'success');
         renderAdminPanel();
       } catch (err) {
         E.showToast('更新排程失敗：' + err.message, 'error');
