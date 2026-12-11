@@ -8,12 +8,12 @@
 </head>
 <body class="mode-desktop">
   <div id="whatif-banner" class="whatif-banner hidden">
-    <span>🧪 <strong>模擬試算中</strong>（僅供試算，不影響正式帳目）</span>
+    <span>🧪 <strong>模擬試算中</strong>（不影響正式帳目）</span>
     <button type="button" class="btn btn-sm btn-light" id="btn-exit-whatif">退出模擬</button>
   </div>
 
   <div id="demo-banner" class="demo-banner hidden">
-    <span>📦 <strong>本機展示模式</strong>（尚未設定 Firebase，目前為範例資料）</span>
+    <span>📦 <strong>本機展示模式</strong>（目前顯示範例資料）</span>
   </div>
 
   <header class="topbar">
@@ -72,7 +72,7 @@
       </div>
     </section>
 
-    <!-- TAB 1：即時庫存與 WIP -->
+    <!-- TAB 1：即時庫存 -->
     <section id="panel-inventory" class="tab-panel active">
       <div class="panel-header">
         <h2>即時庫存總表</h2>
@@ -247,10 +247,10 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 
-  <!-- SheetJS：直接讀取電腦 Excel (.xlsx/.xls/.csv) 與下載範本 -->
+  <!-- SheetJS：電腦 Excel 讀取與範本下載 -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 
-  <!-- 核心引擎 & 主控台 -->
+  <!-- 核心引擎 & 主控台（GitHub Actions 部署時會自動替換 ?v=） -->
   <script src="engine.js?v=1"></script>
   <script src="console.js?v=1" defer></script>
 </body>
