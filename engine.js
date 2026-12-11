@@ -8,17 +8,17 @@
  * 4. 支援料號停用(archived)過濾與使用紀錄檢核 (getItemUsage)，供主控台安全刪改料號。
  */
 
-// ==================== 請貼回你原本的 Firebase Web App 設定 ====================
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyBk2kStuqO_OxBKvvTcU44nghJqfr9E2A8",
-  authDomain: "pc-control-a3d35.firebaseapp.com",
-  databaseURL: "https://pc-control-a3d35-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "pc-control-a3d35",
-  storageBucket: "pc-control-a3d35.firebasestorage.app",
-  messagingSenderId: "24088661658",
-  appId: "1:24088661658:web:21c6917c08a16e1fc09923",
-  measurementId: "G-TXN9X4WCGZ"
-};
+// ================== Firebase 設定（由 GitHub Actions 部署時自動注入） ==================
+const FIREBASE_CONFIG = /*__FIREBASE_CONFIG__*/ {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+  projectId: "YOUR_PROJECT",
+  storageBucket: "YOUR_PROJECT.firebasestorage.app",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID"
+} /*__END_FIREBASE_CONFIG__*/;
+// ======================================================================================
 // =========================================================================
 
 window.AppState = {
