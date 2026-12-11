@@ -1,15 +1,15 @@
 /**
- * 現場物料與多階製程管理系統 - 主控台、雙帳現場表單、公開出貨月曆與全站智慧工具 (V1 完整整合版: console.js)
+ * 現場物料與多階製程管理系統 - 主控台、雙帳表單、多品項訂單月曆與全站智慧工具 (V1 完整版: console.js)
  * ----------------------------------------------------------------------
- * 搭配 database.rules.json、Code.gs、engine.js，免修改 index.html、engine.js 與 style.css。
+ * 搭配新版 database.rules.json、Code.gs、engine.js，免修改 index.html、engine.js 與 style.css。
  * 全功能清單：
  * 1. Gmail 白名單驗證修正（彈窗完成立即驗證、防重複觸發、支援離線展示模式）。
- * 2. 公開出貨排程月曆＋7天前出貨提醒＋點擊檢視即時狀況（免登入，所有人皆可看）。
- * 3. 出貨排程自訂訂單號碼（非隨機）＋可隨時修改出貨日、出貨數、訂單號、備註與刪除。
+ * 2. 公開「📅 出貨月曆」＋ 7 天前倒數提醒 ＋ 點擊檢視整張訂單即時狀況（支援一單多產品，免登入全員可見）。
+ * 3. 管理員「出貨排程管理」：自訂訂單號碼、一張訂單可填入多個產品、可隨時修改訂單號／出貨日／增刪產品與出貨數。
  * 4. 雙帳登錄（🏬庫房帳 / 🏭現場帳）、批號級 WIP 併批、重工防二次扣料、完工直入庫房。
- * 5. 全站打字搜尋選單＋型號自動連動相符批號＋一鍵帶入全數餘量＋全站數字欄算式計算機（9*10 -> 90）。
+ * 5. 全站打字搜尋選單＋型號連動相符批號＋一鍵帶入全數餘量＋全站數字欄算式計算機（9*10 -> 90）。
  * 6. 流水帳快捷篩選、管理員「📅 改日期」、作廢取消與作廢重填沖銷。
- * 7. 多階 BOM 編輯器、BOM 卡片底部直接「↺ 版次歸回 v1 / ✏️ 修改 / 🗑️ 刪除」、料號增修更名刪。
+ * 7. 多階 BOM 編輯器、BOM 卡片底部「↺ 版次歸回 v1 / ✏️ 修改 / 🗑️ 刪除」、料號增修更名刪。
  */
 
 window.AppConsole = (function () {
@@ -43,7 +43,7 @@ window.AppConsole = (function () {
     domObserver: null
   };
 
-  /* ==================== 0. 注入主控台、搜尋選單與公開出貨月曆樣式 ==================== */
+  /* ==================== 0. 注入主控台、搜尋選單、多品項訂單與月曆樣式 ==================== */
   function injectConsoleStyles() {
     if (document.getElementById('console-injected-styles')) return;
     const style = document.createElement('style');
@@ -102,6 +102,29 @@ window.AppConsole = (function () {
       }
       .qty-fill-btn:hover { background: #2563eb; color: #fff; }
 
+      /* 多品項訂單填寫列 */
+      .order-lines-box {
+        background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px;
+        padding: 10px 12px; margin: 10px 0 12px;
+      }
+      .order-line-row {
+        display: grid; grid-template-columns: 1.8fr 120px auto; gap: 8px; align-items: center; margin-bottom: 8px;
+      }
+      .order-line-row.edit-mode {
+        grid-template-columns: 1.6fr 95px 95px 105px auto;
+      }
+      @media (max-width: 700px) {
+        .order-line-row, .order-line-row.edit-mode { grid-template-columns: 1fr 1fr; }
+      }
+      .order-line-item-card {
+        border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+        margin-bottom: 10px; background: #fff;
+      }
+      .order-line-item-card.light-RED { border-left: 4px solid #dc2626; }
+      .order-line-item-card.light-YELLOW { border-left: 4px solid #d97706; }
+      .order-line-item-card.light-GREEN { border-left: 4px solid #16a34a; }
+      .order-line-item-card.light-CLOSED { border-left: 4px solid #94a3b8; opacity: 0.78; }
+
       /* 全站統一「可打字填寫＋下拉選擇」智慧選單 */
       .wms-combo { position: relative; width: 100%; }
       .wms-native-hidden { display: none !important; }
@@ -121,7 +144,7 @@ window.AppConsole = (function () {
         position: absolute; left: 0; right: 0; top: calc(100% + 4px);
         background: #fff; border: 1px solid #93c5fd; border-radius: 10px;
         box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
-        max-height: 260px; overflow-y: auto; z-index: 180;
+        max-height: 260px; overflow-y: auto; z-index: 260;
       }
       .wms-combo-opt {
         padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #f1f5f9;
@@ -147,14 +170,12 @@ window.AppConsole = (function () {
       .ship-reminder-head {
         display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
       }
-      .ship-reminder-list {
-        display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;
-      }
+      .ship-reminder-list { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
       .ship-reminder-pill {
         border: 1px solid rgba(15, 23, 42, 0.15); background: #fff; border-radius: 10px;
         padding: 6px 10px; font-size: 0.83rem; cursor: pointer;
         display: inline-flex; align-items: center; gap: 6px; transition: all 0.15s;
-        color: var(--text); text-align: left;
+        color: var(--text); text-align: left; flex-wrap: wrap;
       }
       .ship-reminder-pill:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12); border-color: var(--primary); }
       .ship-reminder-pill.light-RED { border-left: 4px solid #dc2626; }
@@ -210,16 +231,15 @@ window.AppConsole = (function () {
       body.mode-mobile .cal-grid { grid-template-columns: repeat(7, minmax(92px, 1fr)); }
       body.mode-mobile .cal-cell { min-height: 92px; padding: 4px; }
 
-      /* 排程即時狀況檢視彈窗 */
-      .detail-stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+      .detail-stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
       @media (max-width: 520px) { .detail-stat-grid { grid-template-columns: 1fr; } }
       .detail-stat-box {
         background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px;
-        padding: 9px 10px; text-align: center;
+        padding: 8px 10px; text-align: center;
       }
-      .detail-stat-box .lbl { font-size: 0.76rem; color: var(--muted); }
-      .detail-stat-box .val { font-size: 1.15rem; font-weight: 800; margin-top: 2px; }
-      .prog-track { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 6px 0 10px; }
+      .detail-stat-box .lbl { font-size: 0.75rem; color: var(--muted); }
+      .detail-stat-box .val { font-size: 1.08rem; font-weight: 800; margin-top: 2px; }
+      .prog-track { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 5px 0 8px; }
       .prog-fill { height: 100%; background: var(--primary); transition: width 0.2s; }
 
       /* BOM 積木編輯器與卡片管理列 */
@@ -258,7 +278,7 @@ window.AppConsole = (function () {
         display: grid; place-items: center; padding: 16px;
       }
       .wms-modal {
-        background: #fff; border-radius: 14px; max-width: 560px; width: 100%;
+        background: #fff; border-radius: 14px; max-width: 640px; width: 100%;
         padding: 20px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
         max-height: 90vh; overflow-y: auto;
       }
@@ -879,7 +899,7 @@ window.AppConsole = (function () {
     CState.domObserver.observe(document.body, { childList: true, subtree: true });
   }
 
-  /* ==================== 0.7 智慧批號連動引擎、日期計算與通用工具 ==================== */
+  /* ==================== 0.7 本地日期、訂單號識別、智慧批號連動與通用工具 ==================== */
   function parseLocalYmd(ymd) {
     const m = String(ymd || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (!m) return null;
@@ -889,6 +909,12 @@ window.AppConsole = (function () {
   function formatLocalYmd(d) {
     const pad = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function localTodayStr(offsetDays = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return formatLocalYmd(d);
   }
 
   function diffDaysFromToday(ymd) {
@@ -907,6 +933,16 @@ window.AppConsole = (function () {
     if (diff === 0) return `<span class="badge badge-red">🔥 今天出貨</span>`;
     if (diff <= 7) return `<span class="badge badge-yellow">🔔 倒數 ${diff} 天</span>`;
     return `<span class="badge badge-blue">還有 ${diff} 天</span>`;
+  }
+
+  function getOrderNo(sc) {
+    if (!sc) return '';
+    if (sc.orderNo && String(sc.orderNo).trim()) return String(sc.orderNo).trim();
+    return String(sc.schedId || '').trim();
+  }
+
+  function selectHasValue(sel, val) {
+    return Boolean(sel && val && Array.from(sel.options).some(o => o.value === val));
   }
 
   function getAvailableLotsForItem(itemCode, location = 'FLOOR') {
@@ -1027,7 +1063,10 @@ window.AppConsole = (function () {
     return tx.location === 'WH' ? '🏬庫房' : '🏭現場';
   }
   function formatOrderTag(tx) {
-    if (tx.schedId) return `訂單:${tx.schedId}`;
+    if (tx.schedId) {
+      const sc = S.schedules && S.schedules[tx.schedId];
+      return `訂單:${sc ? getOrderNo(sc) : tx.schedId}`;
+    }
     if (tx.orderTag) return tx.orderTag;
     const effType = tx.txType === 'REVERSAL' ? tx.reversalOfType : tx.txType;
     if (effType === 'TRANSFER' && tx.transferDir === 'FLOOR_TO_WH') return '無訂單備庫';
@@ -1062,6 +1101,7 @@ window.AppConsole = (function () {
     });
   }
 
+  /* ==================== [第 1/3 段結束，請接著貼第 2/3 段] ==================== */
   /* ==================== 1. Gmail 白名單驗證與權限解鎖 ==================== */
   function applyAuthUi() {
     const isAuth = S.auth.isAuthorized;
@@ -1231,9 +1271,8 @@ window.AppConsole = (function () {
     else cur[last] = val;
   }
 
-  /* ==================== 2.5 公開出貨排程月曆 ＋ 7 天前提醒 ＋ 點擊檢視即時狀況 ==================== */
+  /* ==================== 2.5 公開多品項出貨月曆 ＋ 7 天前提醒 ＋ 點擊檢視即時狀況 ==================== */
   function ensureCalendarShell() {
-    // 1. 桌面版導覽列加入公開「📅 出貨月曆」分頁按鈕（免登入所有人皆可見）
     if (!document.querySelector('.nav-tab[data-tab="calendar"]')) {
       const refNav = document.querySelector('.nav-tab[data-tab="readiness"]') || document.querySelector('.nav-tab');
       if (refNav && refNav.parentNode) {
@@ -1242,15 +1281,11 @@ window.AppConsole = (function () {
         btn.className = 'nav-tab';
         btn.dataset.tab = 'calendar';
         btn.textContent = '📅 出貨月曆';
-        btn.addEventListener('click', () => {
-          E.setActiveTab('calendar');
-          renderPublicCalendar();
-        });
+        btn.addEventListener('click', () => { E.setActiveTab('calendar'); renderPublicCalendar(); });
         refNav.parentNode.insertBefore(btn, refNav.nextSibling);
       }
     }
 
-    // 2. 手機版底部導覽列若存在，同步加入公開月曆按鈕
     if (!document.querySelector('.mnav-btn[data-tab="calendar"]')) {
       const refMnav = document.querySelector('.mnav-btn[data-tab="readiness"]');
       if (refMnav && refMnav.parentNode) {
@@ -1259,15 +1294,11 @@ window.AppConsole = (function () {
         mbtn.className = 'mnav-btn';
         mbtn.dataset.tab = 'calendar';
         mbtn.innerHTML = '<span>📅</span><span>月曆</span>';
-        mbtn.addEventListener('click', () => {
-          E.setActiveTab('calendar');
-          renderPublicCalendar();
-        });
+        mbtn.addEventListener('click', () => { E.setActiveTab('calendar'); renderPublicCalendar(); });
         refMnav.parentNode.insertBefore(mbtn, refMnav.nextSibling);
       }
     }
 
-    // 3. 建立公開「#panel-calendar」分頁面板
     if (!document.getElementById('panel-calendar')) {
       const refPanel = document.getElementById('panel-readiness') || document.getElementById('panel-inventory');
       if (refPanel && refPanel.parentNode) {
@@ -1278,7 +1309,6 @@ window.AppConsole = (function () {
       }
     }
 
-    // 4. 在主畫面最上方插入公開的「7天前出貨提醒橫幅」容器
     if (!document.getElementById('public-ship-reminder-bar')) {
       const firstPanel = document.getElementById('panel-inventory') || document.querySelector('.tab-panel');
       if (firstPanel && firstPanel.parentNode) {
@@ -1312,15 +1342,78 @@ window.AppConsole = (function () {
         shortTag = light === 'GREEN' ? '足夠' : '不足';
       }
     }
-
-    return { sc, readiness, qty, shippedQty, remaining, isClosed, diffDays, light, shortTag };
+    return { sc, orderNo: getOrderNo(sc), readiness, qty, shippedQty, remaining, isClosed, diffDays, light, shortTag };
   }
 
-  function getUpcomingReminderPacks() {
-    return Object.keys(S.schedules || {})
-      .map(id => getScheduleStatusPack(id))
-      .filter(p => p && !p.isClosed && p.diffDays !== null && p.diffDays <= 7)
-      .sort((a, b) => (a.diffDays - b.diffDays) || ((Number(a.sc.priority) || 50) - (Number(b.sc.priority) || 50)));
+  /**
+   * 將所有排程依「訂單號碼 (orderNo)」彙整成多品項訂單群組（向下相容舊版單品排程）
+   */
+  function getGroupedOrderPacks() {
+    const map = {};
+    Object.keys(S.schedules || {}).forEach(id => {
+      const p = getScheduleStatusPack(id);
+      if (!p) return;
+      const ordNo = p.orderNo;
+      if (!map[ordNo]) map[ordNo] = [];
+      map[ordNo].push(p);
+    });
+
+    return Object.keys(map).map(orderNo => {
+      const lines = map[orderNo].sort((a, b) => {
+        const la = Number(a.sc.lineNo) || 0;
+        const lb = Number(b.sc.lineNo) || 0;
+        if (la !== lb) return la - lb;
+        return String(a.sc.schedId).localeCompare(String(b.sc.schedId));
+      });
+      const openLines = lines.filter(l => !l.isClosed);
+      const refLines = openLines.length > 0 ? openLines : lines;
+      const dueDate = refLines.map(l => l.sc.dueDate || '9999-99-99').sort()[0];
+      const priority = Math.min(...lines.map(l => Number(l.sc.priority) || 50));
+      const note = (lines.find(l => l.sc.note) || {}).sc ? (lines.find(l => l.sc.note).sc.note || '') : '';
+      const totalQty = E.roundQty(lines.reduce((s, l) => s + l.qty, 0));
+      const totalShipped = E.roundQty(lines.reduce((s, l) => s + l.shippedQty, 0));
+      const totalRemaining = E.roundQty(lines.reduce((s, l) => s + l.remaining, 0));
+      const isClosed = openLines.length === 0;
+      const diffDays = diffDaysFromToday(dueDate);
+
+      const redCount = openLines.filter(l => l.light === 'RED').length;
+      const yellowCount = openLines.filter(l => l.light === 'YELLOW').length;
+      let light = 'CLOSED';
+      let shortTag = '已結案';
+      if (!isClosed) {
+        if (redCount > 0) {
+          light = 'RED';
+          shortTag = lines.length === 1 ? openLines[0].shortTag : `${redCount}項不足`;
+        } else if (yellowCount > 0) {
+          light = 'YELLOW';
+          shortTag = lines.length === 1 ? '風險' : `${yellowCount}項風險`;
+        } else {
+          light = 'GREEN';
+          shortTag = lines.length === 1 ? '足夠' : '全數足夠';
+        }
+      }
+
+      const itemsSummary = lines.length === 1
+        ? `${lines[0].sc.itemCode}｜欠 ${lines[0].remaining}/${lines[0].qty}`
+        : `${lines.length} 品項（${lines.map(l => l.sc.itemCode).slice(0, 2).join('、')}${lines.length > 2 ? '…' : ''}）`;
+
+      return {
+        orderNo, lines, openLines, dueDate, priority, note,
+        totalQty, totalShipped, totalRemaining, isClosed, diffDays,
+        redCount, yellowCount, light, shortTag, itemsSummary
+      };
+    }).sort((a, b) => {
+      const dCmp = String(a.dueDate || '9999-99-99').localeCompare(String(b.dueDate || '9999-99-99'));
+      if (dCmp !== 0) return dCmp;
+      if (a.priority !== b.priority) return a.priority - b.priority;
+      return a.orderNo.localeCompare(b.orderNo);
+    });
+  }
+
+  function getUpcomingOrderGroups() {
+    return getGroupedOrderPacks()
+      .filter(g => !g.isClosed && g.diffDays !== null && g.diffDays <= 7)
+      .sort((a, b) => (a.diffDays - b.diffDays) || (a.priority - b.priority));
   }
 
   function renderGlobalReminderBanner() {
@@ -1328,15 +1421,15 @@ window.AppConsole = (function () {
     const host = document.getElementById('public-ship-reminder-bar');
     if (!host) return;
 
-    const upcoming = getUpcomingReminderPacks();
+    const upcoming = getUpcomingOrderGroups();
     if (upcoming.length === 0) {
       host.classList.add('hidden');
       host.innerHTML = '';
       return;
     }
 
-    const overdueCount = upcoming.filter(p => p.diffDays < 0).length;
-    const redCount = upcoming.filter(p => p.light === 'RED').length;
+    const overdueCount = upcoming.filter(g => g.diffDays < 0).length;
+    const redCount = upcoming.filter(g => g.light === 'RED').length;
     const lightIco = { GREEN: '🟢', YELLOW: '🟡', RED: '🔴', CLOSED: '⚪' };
 
     host.classList.remove('hidden');
@@ -1346,7 +1439,7 @@ window.AppConsole = (function () {
           <div>
             <strong>${overdueCount > 0 ? '🚨 出貨逾期／7 天內出貨提醒' : '🔔 7 天內即將出貨提醒'}</strong>
             <span class="muted" style="margin-left:6px; color:inherit;">
-              共 <strong>${upcoming.length}</strong> 筆待出訂單${overdueCount > 0 ? `（含逾期 ${overdueCount} 筆）` : ''}${redCount > 0 ? `，其中 <strong>${redCount}</strong> 筆庫存不足！` : '，點擊任一筆可檢視詳細狀況'}
+              共 <strong>${upcoming.length}</strong> 張待出訂單${overdueCount > 0 ? `（含逾期 ${overdueCount} 張）` : ''}${redCount > 0 ? `，其中 <strong>${redCount}</strong> 張備料不足！` : '，點擊任一訂單可檢視所有品項即時狀況'}
             </span>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
@@ -1356,15 +1449,18 @@ window.AppConsole = (function () {
         </div>
         ${CState.reminderCollapsed ? '' : `
           <div class="ship-reminder-list">
-            ${upcoming.map(p => {
-              const dTxt = p.diffDays < 0 ? `逾期${Math.abs(p.diffDays)}天` : (p.diffDays === 0 ? '今天出貨' : `倒數${p.diffDays}天`);
+            ${upcoming.map(g => {
+              const dTxt = g.diffDays < 0 ? `逾期${Math.abs(g.diffDays)}天` : (g.diffDays === 0 ? '今天出貨' : `倒數${g.diffDays}天`);
+              const labelTxt = g.lines.length === 1
+                ? `${g.lines[0].sc.itemCode} × ${g.lines[0].remaining}`
+                : `${g.lines.length}項產品（欠總數 ${g.totalRemaining}）`;
               return `
-                <button type="button" class="ship-reminder-pill light-${p.light}" data-open-sched="${E.escapeHtml(p.sc.schedId)}">
-                  <span>${lightIco[p.light] || '📌'}</span>
-                  <strong>${E.escapeHtml(p.sc.schedId)}</strong>
-                  <span>${E.escapeHtml(p.sc.itemCode)} × ${p.remaining}</span>
-                  <span class="badge ${p.diffDays <= 0 ? 'badge-red' : 'badge-yellow'}">${dTxt} (${E.escapeHtml(p.sc.dueDate.slice(5))})</span>
-                  <span class="badge ${p.light === 'GREEN' ? 'badge-green' : (p.light === 'YELLOW' ? 'badge-yellow' : 'badge-red')}">${E.escapeHtml(p.shortTag)}</span>
+                <button type="button" class="ship-reminder-pill light-${g.light}" data-open-order="${E.escapeHtml(g.orderNo)}">
+                  <span>${lightIco[g.light] || '📌'}</span>
+                  <strong>${E.escapeHtml(g.orderNo)}</strong>
+                  <span>${E.escapeHtml(labelTxt)}</span>
+                  <span class="badge ${g.diffDays <= 0 ? 'badge-red' : 'badge-yellow'}">${dTxt} (${E.escapeHtml(String(g.dueDate || '').slice(5))})</span>
+                  <span class="badge ${g.light === 'GREEN' ? 'badge-green' : (g.light === 'YELLOW' ? 'badge-yellow' : 'badge-red')}">${E.escapeHtml(g.shortTag)}</span>
                 </button>`;
             }).join('')}
           </div>`}
@@ -1378,8 +1474,8 @@ window.AppConsole = (function () {
       CState.reminderCollapsed = !CState.reminderCollapsed;
       renderGlobalReminderBanner();
     });
-    host.querySelectorAll('[data-open-sched]').forEach(btn => {
-      btn.addEventListener('click', () => openScheduleDetailModal(btn.dataset.openSched));
+    host.querySelectorAll('[data-open-order]').forEach(btn => {
+      btn.addEventListener('click', () => openOrderDetailModal(btn.dataset.openOrder));
     });
   }
 
@@ -1391,27 +1487,20 @@ window.AppConsole = (function () {
     const year = CState.calYear;
     const month = CState.calMonth;
     const firstDay = new Date(year, month, 1);
-    const startOffset = firstDay.getDay(); // 0=日
-    const gridStart = new Date(year, month, 1 - startOffset);
-    const todayStr = formatLocalYmd(new Date());
+    const gridStart = new Date(year, month, 1 - firstDay.getDay());
+    const todayStr = localTodayStr(0);
 
-    // 依日期分組所有排程
+    const groups = getGroupedOrderPacks();
     const byDate = {};
-    Object.keys(S.schedules || {}).forEach(id => {
-      const pack = getScheduleStatusPack(id);
-      if (!pack) return;
-      if (pack.isClosed && !CState.calShowClosed) return;
-      const d = pack.sc.dueDate || '';
+    groups.forEach(g => {
+      if (g.isClosed && !CState.calShowClosed) return;
+      const d = g.dueDate || '';
       if (!byDate[d]) byDate[d] = [];
-      byDate[d].push(pack);
-    });
-    Object.keys(byDate).forEach(d => {
-      byDate[d].sort((a, b) => (Number(a.sc.priority) || 50) - (Number(b.sc.priority) || 50));
+      byDate[d].push(g);
     });
 
     const cellsHtml = [];
-    const dows = ['日', '一', '二', '三', '四', '五', '六'];
-    dows.forEach((lbl, i) => {
+    ['日', '一', '二', '三', '四', '五', '六'].forEach((lbl, i) => {
       cellsHtml.push(`<div class="cal-dow ${i === 0 ? 'sun' : (i === 6 ? 'sat' : '')}">週${lbl}</div>`);
     });
 
@@ -1422,20 +1511,18 @@ window.AppConsole = (function () {
       const isOtherMonth = cellDate.getMonth() !== month;
       const isToday = ymd === todayStr;
       const diff = diffDaysFromToday(ymd);
-      const dayPacks = byDate[ymd] || [];
-      const hasOpenInWeek = diff !== null && diff >= 0 && diff <= 7 && dayPacks.some(p => !p.isClosed);
+      const dayGroups = byDate[ymd] || [];
+      const hasOpenInWeek = diff !== null && diff >= 0 && diff <= 7 && dayGroups.some(g => !g.isClosed);
 
-      const evsHtml = dayPacks.map(p => {
-        const bell = (!p.isClosed && p.diffDays !== null && p.diffDays <= 7)
-          ? (p.diffDays < 0 ? '🚨' : '🔔')
-          : '';
+      const evsHtml = dayGroups.map(g => {
+        const bell = (!g.isClosed && g.diffDays !== null && g.diffDays <= 7) ? (g.diffDays < 0 ? '🚨' : '🔔') : '';
         return `
-          <button type="button" class="cal-ev ev-${p.light}" data-cal-sched="${E.escapeHtml(p.sc.schedId)}" title="點擊檢視 ${E.escapeHtml(p.sc.schedId)} 即時狀況">
+          <button type="button" class="cal-ev ev-${g.light}" data-cal-order="${E.escapeHtml(g.orderNo)}" title="點擊檢視訂單 ${E.escapeHtml(g.orderNo)} 所有品項即時狀況">
             <div class="cal-ev-top">
-              <span>${lightIco[p.light] || ''}${bell} ${E.escapeHtml(p.sc.schedId)}</span>
-              <span>${p.isClosed ? '結案' : p.shortTag}</span>
+              <span>${lightIco[g.light] || ''}${bell} ${E.escapeHtml(g.orderNo)}</span>
+              <span>${g.isClosed ? '結案' : E.escapeHtml(g.shortTag)}</span>
             </div>
-            <div class="cal-ev-sub">${E.escapeHtml(p.sc.itemCode)}｜欠 ${p.remaining}/${p.qty}</div>
+            <div class="cal-ev-sub">${E.escapeHtml(g.itemsSummary)}</div>
           </button>`;
       }).join('');
 
@@ -1449,16 +1536,16 @@ window.AppConsole = (function () {
         </div>`);
     }
 
-    const upcoming = getUpcomingReminderPacks();
+    const upcoming = getUpcomingOrderGroups();
     const isAdmin = S.auth.isAuthorized && S.auth.role === 'admin';
 
     panel.innerHTML = `
       <div class="panel-header">
         <div>
           <h2>📅 公開出貨排程月曆（全員可查閱）</h2>
-          <p class="muted">自動於出貨日 1 週前標示提醒，並即時顯示全廠備料是否足夠；點選月曆上任一訂單可檢視庫房／現場與缺料詳情。</p>
+          <p class="muted">出貨日 1 週前自動提醒，並即時顯示全廠出貨數是否足夠；點選月曆上任一張訂單可展開該訂單全部產品的即時備料狀況。</p>
         </div>
-        ${isAdmin ? `<button type="button" class="btn btn-primary btn-sm" id="btn-cal-goto-admin-sched">＋ 管理／新增排程</button>` : ''}
+        ${isAdmin ? `<button type="button" class="btn btn-primary btn-sm" id="btn-cal-goto-admin-sched">＋ 管理／新增訂單排程</button>` : ''}
       </div>
 
       <div class="card" style="margin-bottom:14px;">
@@ -1471,7 +1558,7 @@ window.AppConsole = (function () {
           </div>
           <div class="cal-legend">
             <span>🟢 足夠（含損耗）</span>
-            <span>🟡 理論夠/損耗風險</span>
+            <span>🟡 損耗風險</span>
             <span>🔴 缺料不足</span>
             <span>🔔 7天內提醒</span>
             <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer; color:var(--text); font-weight:700;">
@@ -1479,29 +1566,28 @@ window.AppConsole = (function () {
             </label>
           </div>
         </div>
-
-        <div class="cal-grid-wrap">
-          <div class="cal-grid">${cellsHtml.join('')}</div>
-        </div>
+        <div class="cal-grid-wrap"><div class="cal-grid">${cellsHtml.join('')}</div></div>
       </div>
 
       <div class="card">
-        <h3 style="margin:0 0 8px;">🔔 一週內即將出貨／已逾期清單（共 ${upcoming.length} 筆）</h3>
+        <h3 style="margin:0 0 8px;">🔔 一週內即將出貨／已逾期訂單清單（共 ${upcoming.length} 張）</h3>
         ${upcoming.length === 0
-          ? `<div class="muted">未來 7 天內目前沒有待出貨排程。</div>`
+          ? `<div class="muted">未來 7 天內目前沒有待出貨訂單。</div>`
           : `<div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>訂單號碼</th><th>預計出貨日</th><th>倒數提醒</th><th>型號</th><th class="num">已出 / 排程（欠數）</th><th>出貨數評估</th><th>操作</th></tr></thead>
+                <thead><tr><th>訂單號碼</th><th>預計出貨日</th><th>倒數提醒</th><th>訂單產品明細</th><th class="num">總進度（欠數）</th><th>出貨數評估</th><th>操作</th></tr></thead>
                 <tbody>
-                  ${upcoming.map(p => `
+                  ${upcoming.map(g => `
                     <tr>
-                      <td><strong>${E.escapeHtml(p.sc.schedId)}</strong></td>
-                      <td><strong>${E.escapeHtml(p.sc.dueDate)}</strong></td>
-                      <td>${formatCountdownBadge(p.sc.dueDate, false)}</td>
-                      <td><strong>${E.escapeHtml(p.sc.itemCode)}</strong> <span class="muted">${E.escapeHtml((S.items[p.sc.itemCode] && S.items[p.sc.itemCode].name) || '')}</span></td>
-                      <td class="num">${p.shippedQty} / ${p.qty}（<strong>欠 ${p.remaining}</strong>）</td>
-                      <td><span class="badge ${p.light === 'GREEN' ? 'badge-green' : (p.light === 'YELLOW' ? 'badge-yellow' : 'badge-red')}">${lightIco[p.light]} ${E.escapeHtml(p.shortTag)}</span></td>
-                      <td><button type="button" class="btn btn-outline btn-sm" data-cal-sched="${E.escapeHtml(p.sc.schedId)}">🔍 檢視狀況</button></td>
+                      <td><strong>${E.escapeHtml(g.orderNo)}</strong></td>
+                      <td><strong>${E.escapeHtml(g.dueDate)}</strong></td>
+                      <td>${formatCountdownBadge(g.dueDate, false)}</td>
+                      <td style="font-size:0.84rem;">
+                        ${g.lines.map(l => `<div>${lightIco[l.light]} <strong>${E.escapeHtml(l.sc.itemCode)}</strong> × ${l.qty}（已出 ${l.shippedQty}，欠 <strong>${l.remaining}</strong>）</div>`).join('')}
+                      </td>
+                      <td class="num">${g.totalShipped} / ${g.totalQty}（<strong>欠 ${g.totalRemaining}</strong>）</td>
+                      <td><span class="badge ${g.light === 'GREEN' ? 'badge-green' : (g.light === 'YELLOW' ? 'badge-yellow' : 'badge-red')}">${lightIco[g.light]} ${E.escapeHtml(g.shortTag)}</span></td>
+                      <td><button type="button" class="btn btn-outline btn-sm" data-cal-order="${E.escapeHtml(g.orderNo)}">🔍 檢視狀況</button></td>
                     </tr>`).join('')}
                 </tbody>
               </table>
@@ -1536,56 +1622,85 @@ window.AppConsole = (function () {
         renderAdminPanel();
       });
     }
-    panel.querySelectorAll('[data-cal-sched]').forEach(btn => {
-      btn.addEventListener('click', () => openScheduleDetailModal(btn.dataset.calSched));
+    panel.querySelectorAll('[data-cal-order]').forEach(btn => {
+      btn.addEventListener('click', () => openOrderDetailModal(btn.dataset.calOrder));
     });
   }
 
-  function openScheduleDetailModal(schedId) {
-    const pack = getScheduleStatusPack(schedId);
-    if (!pack) return E.showToast('找不到此筆出貨排程', 'error');
+  function openOrderDetailModal(orderNoOrSchedId) {
+    const groups = getGroupedOrderPacks();
+    let group = groups.find(g => g.orderNo === orderNoOrSchedId);
+    if (!group) group = groups.find(g => g.lines.some(l => l.sc.schedId === orderNoOrSchedId));
+    if (!group) return E.showToast('找不到此筆訂單排程', 'error');
 
-    const { sc, readiness, qty, shippedQty, remaining, isClosed, light } = pack;
-    const item = S.items[sc.itemCode] || {};
-    const unit = item.unit || '';
-    const whQty = E.roundQty((S.computed.whStock && S.computed.whStock[sc.itemCode]) || 0);
-    const flQty = E.roundQty((S.computed.stock && S.computed.stock[sc.itemCode]) || 0);
-    const totalFg = E.roundQty(whQty + flQty);
-    const pct = qty > 0 ? Math.min(100, Math.round((shippedQty / qty) * 100)) : 0;
-
-    const whLots = getAvailableLotsForItem(sc.itemCode, 'WH');
-    const flLots = getAvailableLotsForItem(sc.itemCode, 'FLOOR');
-    const wipLots = E.getBomStepWipLots(sc.itemCode);
-
+    const lightIco = { GREEN: '🟢', YELLOW: '🟡', RED: '🔴', CLOSED: '⚪' };
+    const lineSchedIds = new Set(group.lines.map(l => l.sc.schedId));
     const relatedTxs = Object.values(S.transactions || {})
-      .filter(tx => tx && tx.status === 'ACTIVE' && tx.txType !== 'REVERSAL' && tx.schedId === schedId)
+      .filter(tx => tx && tx.status === 'ACTIVE' && tx.txType !== 'REVERSAL' && tx.schedId && lineSchedIds.has(tx.schedId))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-    let verdictHtml = '';
-    if (isClosed) {
-      verdictHtml = `<div class="ok-callout">✅ <strong>本訂單已結案</strong>（累積已出貨 ${shippedQty} / 排程 ${qty} ${E.escapeHtml(unit)}）。</div>`;
-    } else if (light === 'GREEN') {
-      verdictHtml = `<div class="ok-callout">🟢 <strong>出貨數足夠（含製程不良率緩衝）</strong>！全廠備料可完整滿足本筆待出欠數 <strong>${remaining}</strong> ${E.escapeHtml(unit)}。</div>`;
-    } else if (light === 'YELLOW') {
-      verdictHtml = `<div class="yellow-callout">🟡 <strong>理論足夠，但計入不良率有缺口風險</strong>！含損耗預估最多可穩出 <strong>${readiness ? readiness.maxShippable : 0}</strong> / 欠 ${remaining} ${E.escapeHtml(unit)}，建議提前備料。</div>`;
+    let overallBanner = '';
+    if (group.isClosed) {
+      overallBanner = `<div class="ok-callout">✅ <strong>本訂單已全部結案</strong>（共 ${group.lines.length} 項產品，累積已出 ${group.totalShipped} / ${group.totalQty}）。</div>`;
+    } else if (group.light === 'GREEN') {
+      overallBanner = `<div class="ok-callout">🟢 <strong>整張訂單出貨數足夠（含不良率緩衝）</strong>！${group.lines.length} 項產品備料皆齊全。</div>`;
+    } else if (group.light === 'YELLOW') {
+      overallBanner = `<div class="yellow-callout">🟡 <strong>部分品項有損耗缺口風險</strong>（${group.yellowCount} 項理論夠但計入不良率吃緊），建議提前備料。</div>`;
     } else {
-      verdictHtml = `<div class="warn-callout">🔴 <strong>出貨數不足（明確缺料）</strong>！計入先出排程與損耗後，最多僅可先出 <strong>${readiness ? readiness.maxShippable : 0}</strong> / 欠 ${remaining} ${E.escapeHtml(unit)}。</div>`;
+      overallBanner = `<div class="warn-callout">🔴 <strong>本訂單有 ${group.redCount} 項產品出貨數不足（明確缺料）</strong>，詳見下方各品項缺料拆解。</div>`;
     }
 
-    const shortKeys = readiness ? Object.keys(readiness.scrapShortages || {}) : [];
-    const shortageHtml = shortKeys.length > 0
-      ? `<div class="warn-callout" style="margin-top:8px;">
-          <strong>📦 底層缺料明細（已扣除更早出貨之排程）：</strong>
-          <ul style="margin:6px 0 0 18px; padding:0;">
-            ${shortKeys.map(code => {
-              const nm = (S.items[code] && S.items[code].name) || code;
-              const sQ = readiness.scrapShortages[code];
-              const tQ = readiness.theoShortages[code] || 0;
-              return `<li><strong>${E.escapeHtml(code)}</strong>（${E.escapeHtml(nm)}）：含損耗缺 <strong>${sQ}</strong>（純理論缺 ${tQ}）</li>`;
-            }).join('')}
-          </ul>
-        </div>`
-      : '';
+    const linesHtml = group.lines.map((p, idx) => {
+      const item = S.items[p.sc.itemCode] || {};
+      const unit = item.unit || '';
+      const whQty = E.roundQty((S.computed.whStock && S.computed.whStock[p.sc.itemCode]) || 0);
+      const flQty = E.roundQty((S.computed.stock && S.computed.stock[p.sc.itemCode]) || 0);
+      const totalFg = E.roundQty(whQty + flQty);
+      const pct = p.qty > 0 ? Math.min(100, Math.round((p.shippedQty / p.qty) * 100)) : 0;
+      const wipLots = E.getBomStepWipLots(p.sc.itemCode);
+      const shortKeys = p.readiness ? Object.keys(p.readiness.scrapShortages || {}) : [];
+
+      const shortHtml = shortKeys.length > 0
+        ? `<div class="${p.light === 'YELLOW' ? 'yellow-callout' : 'warn-callout'}" style="margin:6px 0 0; padding:7px 10px; font-size:0.8rem;">
+            <strong>${p.light === 'YELLOW' ? '⚠️ 損耗緩衝缺口' : '❌ 缺料明細'}（最多可穩出 ${p.readiness.maxShippable} / 欠 ${p.remaining}）：</strong>
+            <ul style="margin:4px 0 0 16px; padding:0;">
+              ${shortKeys.map(code => {
+                const nm = (S.items[code] && S.items[code].name) || code;
+                return `<li><strong>${E.escapeHtml(code)}</strong>（${E.escapeHtml(nm)}）：含損耗缺 <strong>${p.readiness.scrapShortages[code]}</strong>（純理論缺 ${p.readiness.theoShortages[code] || 0}）</li>`;
+              }).join('')}
+            </ul>
+          </div>`
+        : '';
+
+      return `
+        <div class="order-line-item-card light-${p.light}">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <span class="badge badge-blue">#${idx + 1}</span>
+              <strong>${E.escapeHtml(p.sc.itemCode)}</strong>
+              <span class="muted">${E.escapeHtml(item.name || '')}</span>
+            </div>
+            <span class="badge ${p.light === 'GREEN' ? 'badge-green' : (p.light === 'YELLOW' ? 'badge-yellow' : (p.light === 'RED' ? 'badge-red' : 'badge-raw'))}">
+              ${lightIco[p.light]} ${E.escapeHtml(p.shortTag)}
+            </span>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-top:6px;">
+            <span>已出 <strong>${p.shippedQty}</strong> / 排程 <strong>${p.qty}</strong> ${E.escapeHtml(unit)}</span>
+            <span>待出欠數：<strong>${p.remaining}</strong>（${pct}%）</span>
+          </div>
+          <div class="prog-track"><div class="prog-fill" style="width:${pct}%;"></div></div>
+
+          <div class="detail-stat-grid">
+            <div class="detail-stat-box"><div class="lbl">🏬 庫房現貨</div><div class="val">${whQty}</div></div>
+            <div class="detail-stat-box"><div class="lbl">🏭 現場現貨</div><div class="val">${flQty}</div></div>
+            <div class="detail-stat-box"><div class="lbl">📊 全廠合計</div><div class="val">${totalFg}</div></div>
+          </div>
+
+          ${wipLots.length ? `<div style="font-size:0.8rem; margin-top:4px;"><strong>⚙️ 站間 WIP：</strong>${wipLots.map(w => `<span class="wip-pill">${E.escapeHtml(w.stepLabel)}[${E.escapeHtml(w.lotNo)}]: ${w.qty}</span>`).join(' ')}</div>` : ''}
+          ${shortHtml}
+        </div>`;
+    }).join('');
 
     const isAdmin = S.auth.isAuthorized && S.auth.role === 'admin';
     const wrap = document.createElement('div');
@@ -1594,66 +1709,30 @@ window.AppConsole = (function () {
       <div class="wms-modal">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
           <div>
-            <h3 style="margin:0;">📋 訂單排程狀況：${E.escapeHtml(sc.schedId)}</h3>
+            <h3 style="margin:0;">📋 訂單排程即時狀況：${E.escapeHtml(group.orderNo)}</h3>
             <div class="muted" style="margin-top:3px;">
-              預計出貨日：<strong>${E.escapeHtml(sc.dueDate)}</strong> ${formatCountdownBadge(sc.dueDate, isClosed)} ｜ 優先序：P${sc.priority || 1}
+              預計出貨日：<strong>${E.escapeHtml(group.dueDate)}</strong> ${formatCountdownBadge(group.dueDate, group.isClosed)} ｜ 優先序：P${group.priority} ｜ 共 <strong>${group.lines.length}</strong> 項產品
             </div>
+            ${group.note ? `<div class="muted" style="margin-top:2px;">備註：${E.escapeHtml(group.note)}</div>` : ''}
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="sd-close-x">✕</button>
         </div>
 
-        <div style="margin-top:10px; font-size:0.95rem;">
-          型號：<strong>${E.escapeHtml(sc.itemCode)}</strong> — ${E.escapeHtml(item.name || '')}
-          ${sc.note ? `<div class="muted">備註：${E.escapeHtml(sc.note)}</div>` : ''}
-        </div>
+        ${overallBanner}
 
-        <div style="margin-top:8px;">
-          <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
-            <span>出貨進度：已出 <strong>${shippedQty}</strong> / 排程 <strong>${qty}</strong> ${E.escapeHtml(unit)}</span>
-            <span>待出欠數：<strong>${remaining}</strong>（${pct}%）</span>
-          </div>
-          <div class="prog-track"><div class="prog-fill" style="width:${pct}%;"></div></div>
-        </div>
-
-        ${verdictHtml}
-
-        <div class="detail-stat-grid">
-          <div class="detail-stat-box"><div class="lbl">🏬 庫房現貨</div><div class="val">${whQty}</div></div>
-          <div class="detail-stat-box"><div class="lbl">🏭 現場現貨</div><div class="val">${flQty}</div></div>
-          <div class="detail-stat-box"><div class="lbl">📊 全廠現貨合計</div><div class="val">${totalFg}</div></div>
-        </div>
-
-        ${shortageHtml}
-
-        <div style="font-size:0.84rem; margin-top:10px; display:flex; flex-direction:column; gap:6px;">
-          <div>
-            <strong>🏬 庫房批號：</strong>
-            ${whLots.length ? whLots.map(l => `<span class="lot-pill" style="background:#eff6ff; border-color:#93c5fd;">${E.escapeHtml(l.lotNo)}(${l.qty})</span>`).join(' ') : '<span class="muted">無</span>'}
-          </div>
-          <div>
-            <strong>🏭 現場批號：</strong>
-            ${flLots.length ? flLots.map(l => `<span class="lot-pill">${E.escapeHtml(l.lotNo)}(${l.qty})</span>`).join(' ') : '<span class="muted">無</span>'}
-          </div>
-          <div>
-            <strong>⚙️ 站間在製品 (WIP)：</strong>
-            ${wipLots.length ? wipLots.map(w => `<span class="wip-pill">${E.escapeHtml(w.stepLabel)}[${E.escapeHtml(w.lotNo)}]: ${w.qty}</span>`).join(' ') : '<span class="muted">無</span>'}
-          </div>
-          ${readiness && readiness.wipUsedLog && readiness.wipUsedLog.length
-            ? `<div class="muted">💡 齊料評估已納入站間 WIP：${E.escapeHtml(readiness.wipUsedLog.join('、'))}</div>`
-            : ''}
-        </div>
+        <div style="margin-top:10px;">${linesHtml}</div>
 
         <div style="margin-top:12px; padding-top:10px; border-top:1px dashed var(--border);">
           <strong style="font-size:0.86rem;">🚚 本訂單關聯出貨／入庫紀錄（${relatedTxs.length} 筆）</strong>
           ${relatedTxs.length === 0
             ? `<div class="muted" style="margin-top:4px;">尚無綁定此訂單的出貨或完工入庫紀錄。</div>`
             : `<ul style="margin:6px 0 0 18px; padding:0; font-size:0.82rem;">
-                ${relatedTxs.map(t => `<li>${E.escapeHtml(t.txDate)}｜${E.escapeHtml(formatLocationFlow(t))}｜數量 <strong>${t.goodQty}</strong>｜批號 <code>${E.escapeHtml(t.lotNo || '--')}</code>（${E.escapeHtml(t.txId)}）</li>`).join('')}
+                ${relatedTxs.map(t => `<li>${E.escapeHtml(t.txDate)}｜${E.escapeHtml(t.itemCode)}｜${E.escapeHtml(formatLocationFlow(t))}｜數量 <strong>${t.goodQty}</strong>｜批號 <code>${E.escapeHtml(t.lotNo || '--')}</code>（${E.escapeHtml(t.txId)}）</li>`).join('')}
               </ul>`}
         </div>
 
         <div class="wms-modal-actions">
-          ${isAdmin ? `<button type="button" class="btn btn-primary" id="sd-admin-edit">✏️ 修改出貨日／數量</button>` : ''}
+          ${isAdmin ? `<button type="button" class="btn btn-primary" id="sd-admin-edit">✏️ 修改訂單／出貨日／產品數</button>` : ''}
           <button type="button" class="btn btn-outline" id="sd-close-btn">關閉</button>
         </div>
       </div>`;
@@ -1666,15 +1745,11 @@ window.AppConsole = (function () {
 
     const editBtn = wrap.querySelector('#sd-admin-edit');
     if (editBtn) {
-      editBtn.addEventListener('click', () => {
-        close();
-        openEditScheduleModal(schedId);
-      });
+      editBtn.addEventListener('click', () => { close(); openEditOrderModal(group.orderNo); });
     }
   }
 
-  /* ==================== [第 1 部分結束，請將第 2 部分緊接貼在下方] ==================== */
-                     /* ==================== 3. 雙帳與智慧批號現場登錄表單 ==================== */
+  /* ==================== 3. 雙帳與智慧批號現場登錄表單 ==================== */
   function mountConsolePanels() {
     if (!CState.mounted) {
       CState.mounted = true;
@@ -1728,6 +1803,18 @@ window.AppConsole = (function () {
   function pickSmartDefaultItem(loc, fallbackList) {
     const map = loc === 'WH' ? (S.computed.whStock || {}) : (S.computed.stock || {});
     return fallbackList.find(c => (Number(map[c]) || 0) > 0) || fallbackList[0] || '';
+  }
+
+  function getOpenOrderLineOptionsHtml(selectedSchedId = '', emptyLabel = '（不綁定訂單）') {
+    const openScheds = Object.values(S.schedules || {})
+      .filter(s => s && s.status !== 'CLOSED' && (Number(s.qty) - (Number(s.shippedQty) || 0)) > 0)
+      .sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')) || getOrderNo(a).localeCompare(getOrderNo(b)));
+
+    return `<option value="">${E.escapeHtml(emptyLabel)}</option>` + openScheds.map(s => {
+      const rem = E.roundQty(Number(s.qty) - (Number(s.shippedQty) || 0));
+      const ordNo = getOrderNo(s);
+      return `<option value="${E.escapeHtml(s.schedId)}" ${selectedSchedId === s.schedId ? 'selected' : ''}>${E.escapeHtml(ordNo)}｜${E.escapeHtml(s.dueDate)}｜${E.escapeHtml(s.itemCode)}（欠 ${rem}）</option>`;
+    }).join('');
   }
 
   function renderFieldPanel(prefill = null) {
@@ -1803,7 +1890,7 @@ window.AppConsole = (function () {
       } catch { return null; }
     })();
 
-    const txDate = (draft && draft.txDate) || E.todayStr();
+    const txDate = (draft && draft.txDate) || localTodayStr(0);
     const activeCodes = Object.keys(S.items || {}).filter(c => !S.items[c].archived).sort();
 
     /* -------------------- A. 外部進貨 -------------------- */
@@ -1882,7 +1969,6 @@ window.AppConsole = (function () {
       const initDir = (draft && draft.transferDir) || 'WH_TO_FLOOR';
       const initSrcLoc = initDir === 'WH_TO_FLOOR' ? 'WH' : 'FLOOR';
       const initItem = (draft && draft.itemCode) || pickSmartDefaultItem(initSrcLoc, activeCodes);
-      const openScheds = Object.values(S.schedules || {}).filter(s => s && s.status !== 'CLOSED' && (Number(s.qty) - (Number(s.shippedQty) || 0)) > 0);
 
       card.innerHTML = `
         <h3>🔄 庫房調撥與現場完工入庫</h3>
@@ -1927,10 +2013,7 @@ window.AppConsole = (function () {
             <div class="form-row-2">
               <div>
                 <label>關聯訂單／出貨排程（無訂單請留空）</label>
-                <select id="tr-sched" class="input">
-                  <option value="">（無訂單 — 轉為庫房備庫存貨）</option>
-                  ${openScheds.map(s => `<option value="${E.escapeHtml(s.schedId)}" ${draft && draft.schedId === s.schedId ? 'selected' : ''}>${E.escapeHtml(s.schedId)}｜${E.escapeHtml(s.dueDate)}｜${E.escapeHtml(s.itemCode)}（欠 ${E.roundQty(s.qty - (s.shippedQty || 0))}）</option>`).join('')}
-                </select>
+                <select id="tr-sched" class="input">${getOpenOrderLineOptionsHtml(draft && draft.schedId, '（無訂單 — 轉為庫房備庫存貨）')}</select>
               </div>
               <div>
                 <label>備庫／訂單標記</label>
@@ -1979,7 +2062,7 @@ window.AppConsole = (function () {
         const curCode = switchItemSmart ? pickSmartDefaultItem(srcLoc, activeCodes) : (itemSel.value || initItem);
 
         itemSel.innerHTML = buildItemOptionsHtml(null, curCode, srcLoc, true);
-        if (curCode && itemSel.querySelector(`option[value="${CSS.escape(curCode)}"]`)) itemSel.value = curCode;
+        if (selectHasValue(itemSel, curCode)) itemSel.value = curCode;
 
         card.querySelector('#tr-order-block').classList.toggle('hidden', dir !== 'FLOOR_TO_WH');
         card.querySelector('#btn-tr-submit').textContent = dir === 'WH_TO_FLOOR' ? '🏬➔🏭 確認庫房發料至現場' : '🏭➔🏬 確認現場完工送入庫房';
@@ -2013,7 +2096,7 @@ window.AppConsole = (function () {
       itemSel.addEventListener('change', () => refreshTransferUI(true, false));
       schedSel.addEventListener('change', () => {
         const sc = S.schedules[schedSel.value];
-        if (sc) { itemSel.value = sc.itemCode; tagInp.value = `綁定訂單 ${sc.schedId}`; refreshTransferUI(true, false); }
+        if (sc) { itemSel.value = sc.itemCode; tagInp.value = `綁定訂單 ${getOrderNo(sc)}`; refreshTransferUI(true, false); }
         else tagInp.value = '無訂單備庫';
       });
 
@@ -2025,12 +2108,6 @@ window.AppConsole = (function () {
 
     /* -------------------- C. 正式出貨 -------------------- */
     if (CState.fieldType === 'OUTBOUND') {
-      const openScheds = Object.values(S.schedules || {}).filter(s => s && s.status !== 'CLOSED' && (Number(s.qty) - (Number(s.shippedQty) || 0)) > 0);
-      const schedOpts = `<option value="">（不綁定排程，直接出貨／移轉）</option>` + openScheds.map(s => {
-        const rem = E.roundQty(Number(s.qty) - (Number(s.shippedQty) || 0));
-        return `<option value="${E.escapeHtml(s.schedId)}" ${draft && draft.schedId === s.schedId ? 'selected' : ''}>${E.escapeHtml(s.schedId)}｜${E.escapeHtml(s.dueDate)}｜${E.escapeHtml(s.itemCode)}（欠 ${rem}）</option>`;
-      }).join('');
-
       const initLoc = (draft && draft.location) || 'WH';
       const nonRaw = activeCodes.filter(c => S.items[c].type !== 'RAW');
       const initItem = (draft && draft.itemCode) || pickSmartDefaultItem(initLoc, nonRaw.length ? nonRaw : activeCodes);
@@ -2053,7 +2130,7 @@ window.AppConsole = (function () {
           </div>
           <div class="form-row">
             <label>關聯訂單／出貨排程（選填，可打字搜尋；送出後自動累加已出貨數）</label>
-            <select id="out-sched" class="input">${schedOpts}</select>
+            <select id="out-sched" class="input">${getOpenOrderLineOptionsHtml(draft && draft.schedId, '（不綁定排程，直接出貨／移轉）')}</select>
           </div>
           <div class="form-row">
             <label>出貨型號（有庫存優先置頂，可打字搜尋）</label>
@@ -2117,7 +2194,7 @@ window.AppConsole = (function () {
         const loc = locSel.value;
         const curCode = itemSel.value || initItem;
         itemSel.innerHTML = buildItemOptionsHtml(null, curCode, loc, true);
-        if (curCode && itemSel.querySelector(`option[value="${CSS.escape(curCode)}"]`)) itemSel.value = curCode;
+        if (selectHasValue(itemSel, curCode)) itemSel.value = curCode;
 
         currentOutLotOpts = getSmartLotOptions(itemSel.value, loc, true);
         outLotCombo.setOptions(currentOutLotOpts);
@@ -2153,7 +2230,7 @@ window.AppConsole = (function () {
     if (CState.fieldType === 'ADJUST') {
       const initLoc = (draft && draft.location) || 'FLOOR';
       const initItem = (draft && draft.itemCode) || activeCodes[0] || '';
-      const defaultAdjLot = 'ADJ-' + E.todayStr().replace(/-/g, '').slice(2);
+      const defaultAdjLot = 'ADJ-' + localTodayStr(0).replace(/-/g, '').slice(2);
 
       card.innerHTML = `
         <h3>⚖️ 盤點差異調整單（打錯可於流水帳一鍵沖銷取消）</h3>
@@ -2222,7 +2299,6 @@ window.AppConsole = (function () {
     }
 
     const initItem = (draft && draft.itemCode && S.boms[draft.itemCode]) ? draft.itemCode : bomCodes[0];
-    const openScheds = Object.values(S.schedules || {}).filter(s => s && s.status !== 'CLOSED' && (Number(s.qty) - (Number(s.shippedQty) || 0)) > 0);
 
     card.innerHTML = `
       <h3>⚙️ 每日製程報工單（支援前站多批號 WIP 併批、混批組裝與完工直入庫房）</h3>
@@ -2279,10 +2355,7 @@ window.AppConsole = (function () {
             </div>
             <div id="wk-wh-order-col" class="${(draft && draft.location === 'WH') ? '' : 'hidden'}">
               <label>庫房歸屬（綁定訂單或無訂單備庫）</label>
-              <select id="wk-wh-sched" class="input">
-                <option value="">（無訂單備庫）</option>
-                ${openScheds.map(s => `<option value="${E.escapeHtml(s.schedId)}" ${draft && draft.schedId === s.schedId ? 'selected' : ''}>${E.escapeHtml(s.schedId)}｜${E.escapeHtml(s.itemCode)} (${E.escapeHtml(s.dueDate)})</option>`).join('')}
-              </select>
+              <select id="wk-wh-sched" class="input">${getOpenOrderLineOptionsHtml(draft && draft.schedId, '（無訂單備庫）')}</select>
             </div>
           </div>
         </div>
@@ -2341,7 +2414,7 @@ window.AppConsole = (function () {
         lotInp.value = Array.from(uniqueSourceLots)[0];
         lotInp.dataset.autoSet = '1';
       } else {
-        lotInp.value = `WO-${E.todayStr().replace(/-/g, '').slice(2)}-${outCode}-${String(Date.now()).slice(-3)}`;
+        lotInp.value = `WO-${localTodayStr(0).replace(/-/g, '').slice(2)}-${outCode}-${String(Date.now()).slice(-3)}`;
         lotInp.dataset.autoSet = '1';
       }
     };
@@ -2569,7 +2642,10 @@ window.AppConsole = (function () {
     e.preventDefault();
     const dir = document.getElementById('tr-dir').value;
     const schedId = dir === 'FLOOR_TO_WH' ? document.getElementById('tr-sched').value : '';
-    const orderTag = dir === 'FLOOR_TO_WH' ? (schedId ? `綁定訂單 ${schedId}` : (document.getElementById('tr-order-tag').value.trim() || '無訂單備庫')) : '';
+    const scObj = schedId && S.schedules ? S.schedules[schedId] : null;
+    const orderTag = dir === 'FLOOR_TO_WH'
+      ? (scObj ? `綁定訂單 ${getOrderNo(scObj)}` : (document.getElementById('tr-order-tag').value.trim() || '無訂單備庫'))
+      : '';
     const tx = {
       txId: genId('TR'), txType: 'TRANSFER', transferDir: dir, location: dir === 'WH_TO_FLOOR' ? 'FLOOR' : 'WH',
       status: 'ACTIVE', txDate: document.getElementById('tr-date').value, itemCode: document.getElementById('tr-item').value,
@@ -2667,7 +2743,8 @@ window.AppConsole = (function () {
 
     const destLoc = isFinal ? document.getElementById('wk-dest-loc').value : 'FLOOR';
     const whSchedId = (isFinal && destLoc === 'WH') ? document.getElementById('wk-wh-sched').value : '';
-    const orderTag = (isFinal && destLoc === 'WH') ? (whSchedId ? `綁定訂單 ${whSchedId}` : '無訂單備庫') : '';
+    const scObj = whSchedId && S.schedules ? S.schedules[whSchedId] : null;
+    const orderTag = (isFinal && destLoc === 'WH') ? (scObj ? `綁定訂單 ${getOrderNo(scObj)}` : '無訂單備庫') : '';
 
     const tx = {
       txId: genId('WK'), txType: 'WORKLOG', location: destLoc, status: 'ACTIVE',
@@ -2689,7 +2766,8 @@ window.AppConsole = (function () {
     } catch (err) { E.showToast('報工寫入失敗：' + err.message, 'error'); }
   }
 
-  /* ==================== 4. 流水帳、管理員改日期與沖銷作廢 ==================== */
+  /* ==================== [第 2/3 段結束，請接著貼第 3/3 段] ==================== */
+                     /* ==================== 4. 流水帳、管理員改日期與沖銷作廢 ==================== */
   function renderLedgerPanel() {
     const mount = document.getElementById('console-ledger-mount');
     if (!mount || !S.auth.isAuthorized) return;
@@ -2755,7 +2833,8 @@ window.AppConsole = (function () {
         if (st === 'VOIDED' && tx.status !== 'VOIDED') return false;
         if (st === 'REVERSAL' && tx.txType !== 'REVERSAL') return false;
         if (!kw) return true;
-        return [tx.txId, tx.itemCode, tx.lotNo, tx.processName, tx.operatorAlias, tx.txDate, tx.schedId, tx.orderTag].join(' ').toLowerCase().includes(kw);
+        return [tx.txId, tx.itemCode, tx.lotNo, tx.processName, tx.operatorAlias, tx.txDate, tx.schedId, tx.orderTag, formatOrderTag(tx)]
+          .join(' ').toLowerCase().includes(kw);
       });
 
     if (list.length === 0) {
@@ -2826,7 +2905,7 @@ window.AppConsole = (function () {
         <form id="form-edit-tx-date">
           <div class="form-row-2">
             <div><label>原登記日期</label><input type="text" class="input" value="${E.escapeHtml(orig.txDate || '')}" disabled /></div>
-            <div><label>修改後新日期</label><input type="date" id="ed-tx-date" class="input" required value="${E.escapeHtml(orig.txDate || E.todayStr())}" /></div>
+            <div><label>修改後新日期</label><input type="date" id="ed-tx-date" class="input" required value="${E.escapeHtml(orig.txDate || localTodayStr(0))}" /></div>
           </div>
           <div class="form-row">
             <label>修改原因（必填，寫入 Audit Log）</label>
@@ -2868,7 +2947,7 @@ window.AppConsole = (function () {
         wrap.remove();
         E.showToast(`單號 ${orig.txId} 日期已改為 ${newDate}，將自動同步試算表！`, 'success');
       } catch (err) {
-        E.showToast('修改失敗（請確認 Firebase 已發布最新版 database.rules.json）：' + err.message, 'error');
+        E.showToast('修改失敗（請先至 Firebase Console 發布新版 database.rules.json）：' + err.message, 'error');
       }
     });
   }
@@ -2920,7 +2999,7 @@ window.AppConsole = (function () {
     const revTx = {
       txId: revTxId, txType: 'REVERSAL', reversalOfType: orig.txType, refTxId: orig.txId,
       location: orig.location || 'FLOOR', transferDir: orig.transferDir || '', schedId: orig.schedId || '', orderTag: orig.orderTag || '',
-      status: 'ACTIVE', txDate: E.todayStr(), itemCode: orig.itemCode,
+      status: 'ACTIVE', txDate: localTodayStr(0), itemCode: orig.itemCode,
       stepSeq: orig.stepSeq || null, prevStepSeq: orig.prevStepSeq || null, processName: orig.processName || '',
       isFinalStep: Boolean(orig.isFinalStep), isRework: Boolean(orig.isRework),
       goodQty: E.roundQty(-(Number(orig.goodQty) || 0)), scrapQty: E.roundQty(-(Number(orig.scrapQty) || 0)), reworkQty: E.roundQty(-(Number(orig.reworkQty) || 0)),
@@ -3374,20 +3453,40 @@ window.AppConsole = (function () {
     } catch (err) { E.showToast('刪除 BOM 失敗：' + err.message, 'error'); }
   }
 
-  /* ==================== 6. 管理員主控台（自訂訂單號排程／料號／白名單／Audit Log） ==================== */
+  /* ==================== 6. 管理員主控台（多品項自訂訂單排程／料號／白名單／Audit Log） ==================== */
+  function buildOrderItemOptionsHtml(selected = '') {
+    const rank = { FG: 0, SEMI: 1, RAW: 2 };
+    const codes = Object.keys(S.items || {}).filter(c => {
+      const it = S.items[c];
+      return it && (!it.archived || c === selected);
+    }).sort((a, b) => {
+      const ra = rank[S.items[a].type] ?? 9;
+      const rb = rank[S.items[b].type] ?? 9;
+      if (ra !== rb) return ra - rb;
+      return a.localeCompare(b);
+    });
+    if (codes.length === 0) return `<option value="">（尚無啟用料號）</option>`;
+    return codes.map(c => {
+      const it = S.items[c];
+      const wh = E.roundQty((S.computed.whStock && S.computed.whStock[c]) || 0);
+      const fl = E.roundQty((S.computed.stock && S.computed.stock[c]) || 0);
+      return `<option value="${E.escapeHtml(c)}" ${c === selected ? 'selected' : ''}>${E.escapeHtml(c)} — ${E.escapeHtml(it.name || '')}［${it.type}｜庫${wh}/現${fl}］</option>`;
+    }).join('');
+  }
+
   function renderAdminPanel() {
     const mount = document.getElementById('console-admin-mount');
     if (!mount || S.auth.role !== 'admin') return;
 
     const tabs = [
-      { id: 'schedules', label: '📅 出貨排程管理（訂單號／修改）' },
+      { id: 'schedules', label: '📅 出貨排程管理（一單多品／修改）' },
       { id: 'items', label: '📦 料號主檔管理（增/修/更名/刪）' },
       { id: 'whitelist', label: '🔐 Gmail 白名單權限' },
       { id: 'audit', label: '🕵️ 完整操作履歷 (Audit Log)' }
     ];
 
     mount.innerHTML = `
-      <div class="panel-header"><div><h2>🛡️ 管理員主控台</h2><p class="muted">建立的訂單排程會同步出現在公開「📅 出貨月曆」與 7 天前倒數提醒列，並背景回寫試算表。</p></div></div>
+      <div class="panel-header"><div><h2>🛡️ 管理員主控台</h2><p class="muted">一張訂單可同時填入多項產品，並同步顯示於公開「📅 出貨月曆」與 7 天前提醒列。</p></div></div>
       <div class="subtab-bar">${tabs.map(t => `<button type="button" class="subtab-btn ${CState.adminSubTab === t.id ? 'active' : ''}" data-admintab="${t.id}">${t.label}</button>`).join('')}</div>
       <div id="admin-sub-content"></div>`;
 
@@ -3399,43 +3498,90 @@ window.AppConsole = (function () {
     else renderAdminAudit(box);
   }
 
-  function renderAdminSchedules(box) {
-    const list = Object.values(S.schedules || {}).sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
+  function renderAdminSchedulesTable() {
+    const tbody = document.getElementById('admin-sched-tbody');
+    if (!tbody) return;
+    const groups = getGroupedOrderPacks();
     const lightIco = { GREEN: '🟢', YELLOW: '🟡', RED: '🔴', CLOSED: '⚪' };
 
+    if (groups.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">尚無訂單排程</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = groups.map(g => {
+      const badgeCls = g.light === 'GREEN' ? 'badge-green' : (g.light === 'YELLOW' ? 'badge-yellow' : (g.light === 'RED' ? 'badge-red' : 'badge-raw'));
+      return `
+        <tr>
+          <td>
+            <strong>${E.escapeHtml(g.orderNo)}</strong>
+            <div><span class="badge badge-blue">${g.lines.length} 項產品</span></div>
+            ${g.note ? `<div class="muted" style="font-size:0.76rem; margin-top:2px;">${E.escapeHtml(g.note)}</div>` : ''}
+          </td>
+          <td>
+            <strong>${E.escapeHtml(g.dueDate)}</strong>
+            <div>${formatCountdownBadge(g.dueDate, g.isClosed)}</div>
+          </td>
+          <td style="font-size:0.84rem;">
+            ${g.lines.map(l => `
+              <div style="margin-bottom:3px;">
+                ${lightIco[l.light]} <strong>${E.escapeHtml(l.sc.itemCode)}</strong>
+                <span class="muted">（已出 ${l.shippedQty} / ${l.qty}，欠 <strong>${l.remaining}</strong>）</span>
+              </div>`).join('')}
+          </td>
+          <td><span class="badge ${badgeCls}">${lightIco[g.light]} ${E.escapeHtml(g.shortTag)}</span></td>
+          <td>P${g.priority}</td>
+          <td><span class="badge ${g.isClosed ? 'badge-raw' : 'badge-green'}">${g.isClosed ? 'CLOSED' : 'OPEN'}</span></td>
+          <td>
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" data-view-ord="${E.escapeHtml(g.orderNo)}">🔍 狀況</button>
+              <button type="button" class="btn btn-primary btn-sm" data-edit-ord="${E.escapeHtml(g.orderNo)}">✏️ 修改</button>
+              <button type="button" class="btn btn-outline btn-sm" data-toggle-ord="${E.escapeHtml(g.orderNo)}">${g.isClosed ? '重開' : '結案'}</button>
+              <button type="button" class="btn btn-danger btn-sm" data-del-ord="${E.escapeHtml(g.orderNo)}">🗑️</button>
+            </div>
+          </td>
+        </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('[data-view-ord]').forEach(btn => btn.addEventListener('click', () => openOrderDetailModal(btn.dataset.viewOrd)));
+    tbody.querySelectorAll('[data-edit-ord]').forEach(btn => btn.addEventListener('click', () => openEditOrderModal(btn.dataset.editOrd)));
+    tbody.querySelectorAll('[data-del-ord]').forEach(btn => btn.addEventListener('click', () => handleDeleteOrder(btn.dataset.delOrd)));
+    tbody.querySelectorAll('[data-toggle-ord]').forEach(btn => btn.addEventListener('click', () => handleToggleOrderStatus(btn.dataset.toggleOrd)));
+  }
+
+  function renderAdminSchedules(box) {
     box.innerHTML = `
       <div class="card" style="margin-bottom:14px;">
-        <h3>＋ 新增正式出貨排程（自訂訂單號碼，自動同步公開月曆與 7 天前提醒）</h3>
+        <h3>＋ 新增正式出貨排程（自訂訂單號碼，一張訂單可填入多項產品）</h3>
         <form id="form-add-sched">
-          <div class="form-row-2" style="grid-template-columns: 1.2fr 1.5fr 0.9fr;">
+          <div class="form-row-2" style="grid-template-columns: 1.3fr 1fr 0.7fr 1.4fr;">
             <div>
               <label>訂單號碼（必填，不可含 . $ # [ ] /）</label>
-              <input type="text" id="sc-order-no" class="input" required placeholder="例如 PO-20261215-01" />
+              <input type="text" id="sc-order-no" class="input" required placeholder="例如 PO-20261218-01" />
             </div>
-            <div>
-              <label>出貨型號（可打字搜尋）</label>
-              <select id="sc-item" class="input" required>${buildItemOptionsHtml(['FG', 'SEMI'], '', 'DUAL')}</select>
-            </div>
-            <div>
-              <label>排程出貨數（支援算式）</label>
-              <input type="number" id="sc-qty" class="input" min="0.0001" required value="30" />
-            </div>
-          </div>
-          <div class="form-row-2" style="grid-template-columns: 1fr 0.7fr 1.6fr auto; align-items:end;">
             <div>
               <label>預計出貨日</label>
-              <input type="date" id="sc-date" class="input" required value="${E.todayStr(7)}" />
+              <input type="date" id="sc-date" class="input" required value="${localTodayStr(7)}" />
             </div>
             <div>
               <label>優先權（1 最高）</label>
               <input type="number" id="sc-prio" class="input" min="1" max="99" value="1" />
             </div>
             <div>
-              <label>備註</label>
-              <input type="text" id="sc-note" class="input" placeholder="例如 客戶急件／分批出貨" />
+              <label>訂單備註</label>
+              <input type="text" id="sc-note" class="input" placeholder="例如 客戶急件／同批併車出貨" />
             </div>
-            <button type="submit" class="btn btn-primary">＋ 建立訂單排程</button>
           </div>
+
+          <div class="order-lines-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+              <strong style="font-size:0.88rem;">📦 訂單產品明細（支援同張訂單填寫多個型號與數量算式）</strong>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-sc-add-line">＋ 新增一項產品</button>
+            </div>
+            <div id="sc-lines-wrap"></div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">＋ 建立整張訂單排程（同步公開月曆與試算表）</button>
         </form>
       </div>
 
@@ -3443,245 +3589,285 @@ window.AppConsole = (function () {
         <table class="data-table">
           <thead>
             <tr>
-              <th>訂單號碼</th><th>預計出貨日 / 倒數</th><th>型號</th>
-              <th class="num">已出 / 排程（欠數）</th><th>備料狀況</th><th>優先</th><th>狀態</th><th>操作</th>
+              <th>訂單號碼 / 品項數</th><th>預計出貨日 / 倒數</th><th>產品明細（已出 / 排程 / 欠數）</th>
+              <th>備料狀況</th><th>優先</th><th>狀態</th><th>操作</th>
             </tr>
           </thead>
-          <tbody>
-            ${list.length === 0 ? `<tr><td colspan="8" class="empty-state">尚無排程</td></tr>` : list.map(s => {
-              const p = getScheduleStatusPack(s.schedId);
-              const badgeCls = p && p.light === 'GREEN' ? 'badge-green' : (p && p.light === 'YELLOW' ? 'badge-yellow' : (p && p.light === 'RED' ? 'badge-red' : 'badge-raw'));
-              return `
-                <tr>
-                  <td>
-                    <strong>${E.escapeHtml(s.schedId)}</strong>
-                    ${s.note ? `<div class="muted" style="font-size:0.76rem;">${E.escapeHtml(s.note)}</div>` : ''}
-                  </td>
-                  <td>
-                    <strong>${E.escapeHtml(s.dueDate)}</strong>
-                    <div>${formatCountdownBadge(s.dueDate, p ? p.isClosed : false)}</div>
-                  </td>
-                  <td>
-                    <strong>${E.escapeHtml(s.itemCode)}</strong>
-                    <div class="muted" style="font-size:0.76rem;">${E.escapeHtml((S.items[s.itemCode] && S.items[s.itemCode].name) || '')}</div>
-                  </td>
-                  <td class="num">${p ? p.shippedQty : 0} / <strong>${p ? p.qty : s.qty}</strong>（欠 ${p ? p.remaining : 0}）</td>
-                  <td><span class="badge ${badgeCls}">${p ? `${lightIco[p.light] || ''} ${E.escapeHtml(p.shortTag)}` : '--'}</span></td>
-                  <td>P${s.priority || 1}</td>
-                  <td><span class="badge ${s.status === 'CLOSED' ? 'badge-raw' : 'badge-green'}">${s.status || 'OPEN'}</span></td>
-                  <td>
-                    <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                      <button type="button" class="btn btn-outline btn-sm" data-view-sched="${E.escapeHtml(s.schedId)}">🔍 狀況</button>
-                      <button type="button" class="btn btn-primary btn-sm" data-edit-sched="${E.escapeHtml(s.schedId)}">✏️ 修改</button>
-                      <button type="button" class="btn btn-outline btn-sm" data-toggle-sched="${E.escapeHtml(s.schedId)}">${s.status === 'CLOSED' ? '重開' : '結案'}</button>
-                      <button type="button" class="btn btn-danger btn-sm" data-del-sched="${E.escapeHtml(s.schedId)}">🗑️</button>
-                    </div>
-                  </td>
-                </tr>`;
-            }).join('')}
-          </tbody>
+          <tbody id="admin-sched-tbody"></tbody>
         </table>
       </div>`;
+
+    const linesWrap = box.querySelector('#sc-lines-wrap');
+
+    const addCreateLineRow = (defaultQty = 30) => {
+      const row = document.createElement('div');
+      row.className = 'order-line-row';
+      row.innerHTML = `
+        <select class="input sc-line-item" required>${buildOrderItemOptionsHtml('')}</select>
+        <input type="number" class="input sc-line-qty" min="0.0001" required value="${defaultQty}" placeholder="出貨數" />
+        <button type="button" class="btn btn-outline btn-sm btn-rm-sc-line" title="移除此產品">✕</button>`;
+      row.querySelector('.btn-rm-sc-line').addEventListener('click', () => {
+        if (linesWrap.querySelectorAll('.order-line-row').length > 1) row.remove();
+        else E.showToast('一張訂單至少需保留 1 項產品', 'error');
+      });
+      linesWrap.appendChild(row);
+      scanAndEnhanceAllControls(row);
+    };
+
+    addCreateLineRow(30);
+    box.querySelector('#btn-sc-add-line').addEventListener('click', () => addCreateLineRow(10));
 
     box.querySelector('#form-add-sched').addEventListener('submit', async e => {
       e.preventDefault();
       const orderNo = box.querySelector('#sc-order-no').value.trim();
-      if (!orderNo || /[.$#\[\]\/]/.test(orderNo)) {
-        return E.showToast('訂單號碼不可空白或包含 . $ # [ ] / 符號', 'error');
-      }
-      if (S.schedules && S.schedules[orderNo]) {
-        return E.showToast(`訂單號碼「${orderNo}」已存在！若要變更出貨日或數量，請點下方「✏️ 修改」`, 'error');
-      }
-      const qty = E.roundQty(parseNumOrExpr(box.querySelector('#sc-qty').value, 0));
-      if (qty <= 0) return E.showToast('排程出貨數必須大於 0', 'error');
+      if (!orderNo || /[.$#\[\]\/]/.test(orderNo)) return E.showToast('訂單號碼不可空白或包含 . $ # [ ] / 符號', 'error');
 
+      const existingGroups = getGroupedOrderPacks();
+      if (existingGroups.some(g => g.orderNo === orderNo) || (S.schedules && S.schedules[orderNo])) {
+        return E.showToast(`訂單號碼「${orderNo}」已存在！要加產品或改日期請點下方「✏️ 修改」`, 'error');
+      }
+
+      const lineRows = Array.from(linesWrap.querySelectorAll('.order-line-row'));
+      const parsedLines = [];
+      for (let i = 0; i < lineRows.length; i++) {
+        const itemCode = lineRows[i].querySelector('.sc-line-item').value;
+        const qty = E.roundQty(parseNumOrExpr(lineRows[i].querySelector('.sc-line-qty').value, 0));
+        if (!itemCode) return E.showToast(`第 ${i + 1} 列尚未選擇產品型號`, 'error');
+        if (qty <= 0) return E.showToast(`第 ${i + 1} 列（${itemCode}）排程數量必須大於 0`, 'error');
+        parsedLines.push({ itemCode, qty });
+      }
+      if (parsedLines.length === 0) return E.showToast('請至少填寫 1 項產品', 'error');
+
+      const dueDate = box.querySelector('#sc-date').value;
+      const priority = Number(parseNumOrExpr(box.querySelector('#sc-prio').value, 1)) || 1;
+      const note = box.querySelector('#sc-note').value.trim();
       const ts = serverNow(), logId = genId('LOGS'), qId = genId('QS');
-      const rec = {
-        schedId: orderNo,
-        itemCode: box.querySelector('#sc-item').value,
-        qty,
-        shippedQty: 0,
-        dueDate: box.querySelector('#sc-date').value,
-        priority: Number(parseNumOrExpr(box.querySelector('#sc-prio').value, 1)) || 1,
-        status: 'OPEN',
-        note: box.querySelector('#sc-note').value.trim(),
-        updatedAt: ts
-      };
+      const updates = {};
+
+      parsedLines.forEach((ln, idx) => {
+        let schedId = parsedLines.length === 1 ? orderNo : `${orderNo}-${idx + 1}`;
+        let suffix = idx + 1;
+        while ((S.schedules && S.schedules[schedId]) || updates[`public_view/schedules/${schedId}`]) {
+          suffix++;
+          schedId = `${orderNo}-${suffix}`;
+        }
+        updates[`public_view/schedules/${schedId}`] = {
+          schedId,
+          orderNo,
+          lineNo: idx + 1,
+          itemCode: ln.itemCode,
+          qty: ln.qty,
+          shippedQty: 0,
+          dueDate,
+          priority,
+          status: 'OPEN',
+          note,
+          updatedAt: ts
+        };
+      });
+
+      const summaryTxt = parsedLines.map(l => `${l.itemCode}×${l.qty}`).join('、');
       const logRec = {
         logId, action: 'SCHED_CREATE', refTxId: orderNo,
         operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
-        customerOrTarget: '', reason: `建立訂單排程 ${orderNo}：${rec.itemCode}×${rec.qty}（預計 ${rec.dueDate}）`, serverTime: ts
+        customerOrTarget: '', reason: `建立訂單 ${orderNo}（${dueDate}，共 ${parsedLines.length} 項）：${summaryTxt}`, serverTime: ts
       };
+      updates[`private_console/audit_logs/${logId}`] = logRec;
+      updates[`private_console/sync_queue/${qId}`] = logRec;
+      updates['private_console/sync_flags/mirrorDirty'] = true;
+
       try {
-        await commitMultiPath({
-          [`public_view/schedules/${orderNo}`]: rec,
-          [`private_console/audit_logs/${logId}`]: logRec,
-          [`private_console/sync_queue/${qId}`]: logRec,
-          'private_console/sync_flags/mirrorDirty': true
-        });
-        E.showToast(`訂單排程「${orderNo}」已建立並同步月曆！`, 'success');
+        await commitMultiPath(updates);
+        E.showToast(`訂單「${orderNo}」（共 ${parsedLines.length} 項產品）已建立並同步月曆！`, 'success');
         renderAdminPanel();
       } catch (err) {
         E.showToast('建立排程失敗：' + err.message, 'error');
       }
     });
 
-    box.querySelectorAll('[data-view-sched]').forEach(btn => btn.addEventListener('click', () => openScheduleDetailModal(btn.dataset.viewSched)));
-    box.querySelectorAll('[data-edit-sched]').forEach(btn => btn.addEventListener('click', () => openEditScheduleModal(btn.dataset.editSched)));
-    box.querySelectorAll('[data-del-sched]').forEach(btn => btn.addEventListener('click', () => handleDeleteSchedule(btn.dataset.delSched)));
-    box.querySelectorAll('[data-toggle-sched]').forEach(btn => btn.addEventListener('click', async () => {
-      const id = btn.dataset.toggleSched, sc = S.schedules[id];
-      if (!sc) return;
-      const nextStatus = sc.status === 'CLOSED' ? 'OPEN' : 'CLOSED';
-      const ts = serverNow(), logId = genId('LOGS'), qId = genId('QS');
-      const logRec = {
-        logId, action: 'SCHED_UPDATE', refTxId: id,
-        operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
-        customerOrTarget: '', reason: `變更訂單 ${id} 狀態為 ${nextStatus}`, serverTime: ts
-      };
-      await commitMultiPath({
-        [`public_view/schedules/${id}/status`]: nextStatus,
-        [`private_console/audit_logs/${logId}`]: logRec,
-        [`private_console/sync_queue/${qId}`]: logRec,
-        'private_console/sync_flags/mirrorDirty': true
-      });
-      E.showToast(`訂單 ${id} 已變更為 ${nextStatus}`);
-      renderAdminPanel();
-    }));
-
     scanAndEnhanceAllControls(box);
+    renderAdminSchedulesTable();
   }
 
-  function openEditScheduleModal(origSchedId) {
+  function openEditOrderModal(origOrderNo) {
     if (S.auth.role !== 'admin') return E.showToast('僅限管理員修改出貨排程', 'error');
-    const sc = S.schedules && S.schedules[origSchedId];
-    if (!sc) return E.showToast('找不到此筆排程', 'error');
+    const group = getGroupedOrderPacks().find(g => g.orderNo === origOrderNo);
+    if (!group) return E.showToast('找不到此筆訂單排程', 'error');
 
     const wrap = document.createElement('div');
     wrap.className = 'wms-modal-backdrop';
     wrap.innerHTML = `
       <div class="wms-modal">
-        <h3>✏️ 修改出貨排程：${E.escapeHtml(origSchedId)}</h3>
+        <h3>✏️ 修改訂單排程：${E.escapeHtml(group.orderNo)}</h3>
         <div class="info-callout">
-          可直接修改<strong>訂單號碼、預計出貨日、排程出貨數、已出貨數、優先權或狀態</strong>；儲存後公開月曆、7 天倒數提醒與試算表都會同步更新。
+          可一次修改<strong>訂單號碼、預計出貨日、優先權、備註</strong>，以及自由<strong>增刪產品、調整各品項排程數與已出貨數</strong>。
         </div>
-        <form id="form-edit-sched-modal">
+        <form id="form-edit-order-modal">
           <div class="form-row-2">
             <div>
               <label>訂單號碼（不可含 . $ # [ ] /）</label>
-              <input type="text" id="ed-sc-id" class="input" required value="${E.escapeHtml(sc.schedId)}" />
+              <input type="text" id="ed-ord-no" class="input" required value="${E.escapeHtml(group.orderNo)}" />
             </div>
             <div>
-              <label>預計出貨日</label>
-              <input type="date" id="ed-sc-date" class="input" required value="${E.escapeHtml(sc.dueDate || E.todayStr())}" />
+              <label>預計出貨日（整張訂單統一更新）</label>
+              <input type="date" id="ed-ord-date" class="input" required value="${E.escapeHtml(group.dueDate || localTodayStr(0))}" />
             </div>
           </div>
-          <div class="form-row">
-            <label>出貨型號（可打字搜尋）</label>
-            <select id="ed-sc-item" class="input" required>${buildItemOptionsHtml(['FG', 'SEMI'], sc.itemCode, 'DUAL')}</select>
-          </div>
-          <div class="form-row-2" style="grid-template-columns: repeat(3, 1fr);">
-            <div>
-              <label>排程出貨數（支援算式）</label>
-              <input type="number" id="ed-sc-qty" class="input" min="0.0001" required value="${Number(sc.qty) || 0}" />
-            </div>
-            <div>
-              <label>已出貨數</label>
-              <input type="number" id="ed-sc-shipped" class="input" min="0" required value="${Number(sc.shippedQty) || 0}" />
-            </div>
+          <div class="form-row-2" style="grid-template-columns: 0.7fr 1.8fr;">
             <div>
               <label>優先權（1 最高）</label>
-              <input type="number" id="ed-sc-prio" class="input" min="1" max="99" value="${Number(sc.priority) || 1}" />
-            </div>
-          </div>
-          <div class="form-row-2">
-            <div>
-              <label>排程狀態</label>
-              <select id="ed-sc-status" class="input">
-                <option value="OPEN" ${sc.status !== 'CLOSED' ? 'selected' : ''}>OPEN（待出貨）</option>
-                <option value="CLOSED" ${sc.status === 'CLOSED' ? 'selected' : ''}>CLOSED（已結案）</option>
-              </select>
+              <input type="number" id="ed-ord-prio" class="input" min="1" max="99" value="${group.priority}" />
             </div>
             <div>
-              <label>備註</label>
-              <input type="text" id="ed-sc-note" class="input" value="${E.escapeHtml(sc.note || '')}" />
+              <label>訂單備註</label>
+              <input type="text" id="ed-ord-note" class="input" value="${E.escapeHtml(group.note || '')}" />
             </div>
           </div>
+
+          <div class="order-lines-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+              <strong style="font-size:0.86rem;">📦 產品明細（型號 / 排程數 / 已出數 / 狀態）</strong>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-ed-add-line">＋ 新增一項產品</button>
+            </div>
+            <div id="ed-lines-wrap"></div>
+          </div>
+
           <div class="form-row">
             <label>修改原因（選填，寫入 Audit Log）</label>
-            <input type="text" id="ed-sc-reason" class="input" placeholder="例如：客戶通知延後交期／追加數量" />
+            <input type="text" id="ed-ord-reason" class="input" placeholder="例如：客戶延後出貨日／追加產品" />
           </div>
           <div class="wms-modal-actions">
-            <button type="button" class="btn btn-outline" id="ed-sc-cancel">取消</button>
-            <button type="submit" class="btn btn-primary">💾 儲存修改並同步月曆</button>
+            <button type="button" class="btn btn-outline" id="ed-ord-cancel">取消</button>
+            <button type="submit" class="btn btn-primary">💾 儲存訂單修改並同步月曆</button>
           </div>
         </form>
       </div>`;
 
     document.body.appendChild(wrap);
+    const linesWrap = wrap.querySelector('#ed-lines-wrap');
+
+    const appendEditLineRow = (ln = null) => {
+      const row = document.createElement('div');
+      row.className = 'order-line-row edit-mode';
+      row.dataset.origSchedId = ln ? ln.sc.schedId : '';
+      row.innerHTML = `
+        <select class="input ed-ln-item" required>${buildOrderItemOptionsHtml(ln ? ln.sc.itemCode : '')}</select>
+        <input type="number" class="input ed-ln-qty" min="0.0001" required value="${ln ? ln.qty : 10}" placeholder="排程數" title="排程出貨數" />
+        <input type="number" class="input ed-ln-shipped" min="0" required value="${ln ? ln.shippedQty : 0}" placeholder="已出數" title="已出貨數" />
+        <select class="input ed-ln-status">
+          <option value="OPEN" ${!ln || ln.sc.status !== 'CLOSED' ? 'selected' : ''}>OPEN</option>
+          <option value="CLOSED" ${ln && ln.sc.status === 'CLOSED' ? 'selected' : ''}>CLOSED</option>
+        </select>
+        <button type="button" class="btn btn-danger btn-sm btn-rm-ed-line" title="刪除此產品列">✕</button>`;
+
+      row.querySelector('.btn-rm-ed-line').addEventListener('click', () => {
+        if (linesWrap.querySelectorAll('.order-line-row').length > 1) row.remove();
+        else E.showToast('訂單至少需保留 1 項產品（若要整張刪除請點主表垃圾桶）', 'error');
+      });
+      linesWrap.appendChild(row);
+      scanAndEnhanceAllControls(row);
+    };
+
+    group.lines.forEach(ln => appendEditLineRow(ln));
+    wrap.querySelector('#btn-ed-add-line').addEventListener('click', () => appendEditLineRow(null));
     scanAndEnhanceAllControls(wrap);
 
-    wrap.querySelector('#ed-sc-cancel').addEventListener('click', () => wrap.remove());
-    wrap.querySelector('#form-edit-sched-modal').addEventListener('submit', async e => {
+    wrap.querySelector('#ed-ord-cancel').addEventListener('click', () => wrap.remove());
+    wrap.querySelector('#form-edit-order-modal').addEventListener('submit', async e => {
       e.preventDefault();
-      const newId = wrap.querySelector('#ed-sc-id').value.trim();
-      if (!newId || /[.$#\[\]\/]/.test(newId)) return E.showToast('訂單號碼格式不合法', 'error');
-      if (newId !== origSchedId && S.schedules && S.schedules[newId]) {
-        return E.showToast(`訂單號碼「${newId}」已存在，無法重複`, 'error');
+      const newOrderNo = wrap.querySelector('#ed-ord-no').value.trim();
+      if (!newOrderNo || /[.$#\[\]\/]/.test(newOrderNo)) return E.showToast('訂單號碼格式不合法', 'error');
+
+      const origIdsSet = new Set(group.lines.map(l => l.sc.schedId));
+      const otherOrderExists = getGroupedOrderPacks().some(g => g.orderNo === newOrderNo && g.orderNo !== origOrderNo);
+      if (otherOrderExists) return E.showToast(`訂單號碼「${newOrderNo}」已被其他訂單使用`, 'error');
+
+      const newDate = wrap.querySelector('#ed-ord-date').value;
+      const newPrio = Number(parseNumOrExpr(wrap.querySelector('#ed-ord-prio').value, 1)) || 1;
+      const newNote = wrap.querySelector('#ed-ord-note').value.trim();
+      const userReason = wrap.querySelector('#ed-ord-reason').value.trim();
+
+      const rowEls = Array.from(linesWrap.querySelectorAll('.order-line-row'));
+      const newLines = [];
+      for (let i = 0; i < rowEls.length; i++) {
+        const origId = rowEls[i].dataset.origSchedId || '';
+        const itemCode = rowEls[i].querySelector('.ed-ln-item').value;
+        const qty = E.roundQty(parseNumOrExpr(rowEls[i].querySelector('.ed-ln-qty').value, 0));
+        const shippedQty = E.roundQty(parseNumOrExpr(rowEls[i].querySelector('.ed-ln-shipped').value, 0));
+        let status = rowEls[i].querySelector('.ed-ln-status').value;
+        if (!itemCode) return E.showToast(`第 ${i + 1} 列尚未選擇產品型號`, 'error');
+        if (qty <= 0) return E.showToast(`第 ${i + 1} 列排程數量必須大於 0`, 'error');
+        if (shippedQty < 0) return E.showToast(`第 ${i + 1} 列已出貨數不可小於 0`, 'error');
+        if (status === 'OPEN' && shippedQty >= qty) status = 'CLOSED';
+        newLines.push({ origId, itemCode, qty, shippedQty, status });
       }
 
-      const newQty = E.roundQty(parseNumOrExpr(wrap.querySelector('#ed-sc-qty').value, 0));
-      const newShipped = E.roundQty(parseNumOrExpr(wrap.querySelector('#ed-sc-shipped').value, 0));
-      if (newQty <= 0) return E.showToast('排程出貨數必須大於 0', 'error');
-      if (newShipped < 0) return E.showToast('已出貨數不可小於 0', 'error');
-
-      const newDate = wrap.querySelector('#ed-sc-date').value;
-      const newItem = wrap.querySelector('#ed-sc-item').value;
-      const newPrio = Number(parseNumOrExpr(wrap.querySelector('#ed-sc-prio').value, 1)) || 1;
-      let newStatus = wrap.querySelector('#ed-sc-status').value;
-      if (newStatus === 'OPEN' && newShipped >= newQty) newStatus = 'CLOSED';
-      const newNote = wrap.querySelector('#ed-sc-note').value.trim();
-      const userReason = wrap.querySelector('#ed-sc-reason').value.trim();
-
-      const changes = [];
-      if (newId !== origSchedId) changes.push(`單號 ${origSchedId}➔${newId}`);
-      if (newDate !== sc.dueDate) changes.push(`出貨日 ${sc.dueDate}➔${newDate}`);
-      if (newQty !== Number(sc.qty)) changes.push(`排程數 ${sc.qty}➔${newQty}`);
-      if (newShipped !== (Number(sc.shippedQty) || 0)) changes.push(`已出 ${sc.shippedQty || 0}➔${newShipped}`);
-      if (newItem !== sc.itemCode) changes.push(`型號 ${sc.itemCode}➔${newItem}`);
-      if (newStatus !== sc.status) changes.push(`狀態 ${sc.status}➔${newStatus}`);
-
       const ts = serverNow(), logId = genId('LOGS'), qId = genId('QS');
-      const updatedRec = {
-        schedId: newId,
-        itemCode: newItem,
-        qty: newQty,
-        shippedQty: newShipped,
-        dueDate: newDate,
-        priority: newPrio,
-        status: newStatus,
-        note: newNote,
-        updatedAt: ts
+      const updates = {};
+      const usedNewIds = new Set();
+      const idRemap = {}; // origSchedId -> newSchedId（更名時同步更新交易紀錄）
+
+      // 先將本訂單原本所有舊節點排入清理，再寫回最新明細
+      origIdsSet.forEach(oldId => { updates[`public_view/schedules/${oldId}`] = null; });
+
+      const allocNewSchedId = (preferred) => {
+        let candidate = preferred;
+        let idx = 1;
+        while (usedNewIds.has(candidate) || (S.schedules && S.schedules[candidate] && !origIdsSet.has(candidate))) {
+          idx++;
+          candidate = `${newOrderNo}-${idx}`;
+        }
+        usedNewIds.add(candidate);
+        return candidate;
       };
 
-      const updates = {};
-      updates[`public_view/schedules/${newId}`] = updatedRec;
-      if (newId !== origSchedId) {
-        updates[`public_view/schedules/${origSchedId}`] = null;
-        // 同步更新已綁定舊訂單號的交易紀錄
+      newLines.forEach((ln, idx) => {
+        let targetId = '';
+        if (newOrderNo === origOrderNo && ln.origId && !usedNewIds.has(ln.origId)) {
+          targetId = ln.origId;
+          usedNewIds.add(targetId);
+        } else {
+          const pref = newLines.length === 1 ? newOrderNo : `${newOrderNo}-${idx + 1}`;
+          targetId = allocNewSchedId(pref);
+        }
+        if (ln.origId && ln.origId !== targetId) idRemap[ln.origId] = targetId;
+
+        updates[`public_view/schedules/${targetId}`] = {
+          schedId: targetId,
+          orderNo: newOrderNo,
+          lineNo: idx + 1,
+          itemCode: ln.itemCode,
+          qty: ln.qty,
+          shippedQty: ln.shippedQty,
+          dueDate: newDate,
+          priority: newPrio,
+          status: ln.status,
+          note: newNote,
+          updatedAt: ts
+        };
+      });
+
+      // 若訂單號碼有改名，同步更新已綁定該訂單的交易紀錄 schedId
+      if (Object.keys(idRemap).length > 0) {
         Object.keys(S.transactions || {}).forEach(txId => {
           const tx = S.transactions[txId];
-          if (tx && tx.schedId === origSchedId) {
-            updates[`public_view/transactions/${txId}/schedId`] = newId;
+          if (tx && tx.schedId && idRemap[tx.schedId]) {
+            updates[`public_view/transactions/${txId}/schedId`] = idRemap[tx.schedId];
           }
         });
       }
 
-      const reasonSummary = [changes.join('、') || '更新備註/優先權', userReason].filter(Boolean).join('｜');
+      const summaryTxt = newLines.map(l => `${l.itemCode}×${l.qty}`).join('、');
+      const reasonTxt = [
+        newOrderNo !== origOrderNo ? `訂單改號 ${origOrderNo}➔${newOrderNo}` : `更新訂單 ${newOrderNo}`,
+        `出貨日 ${newDate}（${newLines.length} 項：${summaryTxt}）`,
+        userReason
+      ].filter(Boolean).join('｜');
+
       const logRec = {
-        logId, action: 'SCHED_UPDATE', refTxId: newId,
+        logId, action: 'SCHED_UPDATE', refTxId: newOrderNo,
         operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
-        customerOrTarget: '', reason: reasonSummary, serverTime: ts
+        customerOrTarget: '', reason: reasonTxt, serverTime: ts
       };
       updates[`private_console/audit_logs/${logId}`] = logRec;
       updates[`private_console/sync_queue/${qId}`] = logRec;
@@ -3690,7 +3876,7 @@ window.AppConsole = (function () {
       try {
         await commitMultiPath(updates);
         wrap.remove();
-        E.showToast(`訂單排程「${newId}」已更新，月曆與試算表將同步刷新！`, 'success');
+        E.showToast(`訂單「${newOrderNo}」已更新，月曆與試算表將同步刷新！`, 'success');
         renderAdminPanel();
       } catch (err) {
         E.showToast('更新排程失敗：' + err.message, 'error');
@@ -3698,27 +3884,52 @@ window.AppConsole = (function () {
     });
   }
 
-  async function handleDeleteSchedule(schedId) {
-    const sc = S.schedules && S.schedules[schedId];
-    if (!sc) return;
-    const relCount = Object.values(S.transactions || {}).filter(tx => tx && tx.status === 'ACTIVE' && tx.schedId === schedId).length;
-    const relWarn = relCount > 0 ? `\n\n⚠️ 注意：有 ${relCount} 筆歷史出貨／入庫單曾關聯此訂單號（刪除排程不會刪除那些流水帳）。` : '';
-    if (!confirm(`確定要刪除訂單排程「${schedId}」（${sc.itemCode} × ${sc.qty}，${sc.dueDate}）嗎？${relWarn}`)) return;
+  async function handleToggleOrderStatus(orderNo) {
+    const group = getGroupedOrderPacks().find(g => g.orderNo === orderNo);
+    if (!group) return;
+    const nextStatus = group.isClosed ? 'OPEN' : 'CLOSED';
+    const ts = serverNow(), logId = genId('LOGS'), qId = genId('QS');
+    const updates = {};
+    group.lines.forEach(l => {
+      updates[`public_view/schedules/${l.sc.schedId}/status`] = nextStatus;
+    });
+    const logRec = {
+      logId, action: 'SCHED_UPDATE', refTxId: orderNo,
+      operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
+      customerOrTarget: '', reason: `整張訂單 ${orderNo} 狀態變更為 ${nextStatus}`, serverTime: ts
+    };
+    updates[`private_console/audit_logs/${logId}`] = logRec;
+    updates[`private_console/sync_queue/${qId}`] = logRec;
+    updates['private_console/sync_flags/mirrorDirty'] = true;
+
+    await commitMultiPath(updates);
+    E.showToast(`訂單 ${orderNo} 已變更為 ${nextStatus}`);
+    renderAdminPanel();
+  }
+
+  async function handleDeleteOrder(orderNo) {
+    const group = getGroupedOrderPacks().find(g => g.orderNo === orderNo);
+    if (!group) return;
+    const idSet = new Set(group.lines.map(l => l.sc.schedId));
+    const relCount = Object.values(S.transactions || {}).filter(tx => tx && tx.status === 'ACTIVE' && tx.schedId && idSet.has(tx.schedId)).length;
+    const relWarn = relCount > 0 ? `\n\n⚠️ 注意：有 ${relCount} 筆歷史出貨／入庫單曾關聯此訂單（刪除排程不會刪除那些流水帳）。` : '';
+    if (!confirm(`確定要刪除整張訂單「${orderNo}」（共 ${group.lines.length} 項產品，預計 ${group.dueDate}）嗎？${relWarn}`)) return;
 
     const ts = serverNow(), logId = genId('LOGSD'), qId = genId('QSD');
+    const updates = {};
+    group.lines.forEach(l => { updates[`public_view/schedules/${l.sc.schedId}`] = null; });
     const logRec = {
-      logId, action: 'SCHED_DELETE', refTxId: schedId,
+      logId, action: 'SCHED_DELETE', refTxId: orderNo,
       operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
-      customerOrTarget: '', reason: `刪除排程 ${schedId}（${sc.itemCode}×${sc.qty}）`, serverTime: ts
+      customerOrTarget: '', reason: `刪除整張訂單 ${orderNo}（共 ${group.lines.length} 項產品）`, serverTime: ts
     };
+    updates[`private_console/audit_logs/${logId}`] = logRec;
+    updates[`private_console/sync_queue/${qId}`] = logRec;
+    updates['private_console/sync_flags/mirrorDirty'] = true;
+
     try {
-      await commitMultiPath({
-        [`public_view/schedules/${schedId}`]: null,
-        [`private_console/audit_logs/${logId}`]: logRec,
-        [`private_console/sync_queue/${qId}`]: logRec,
-        'private_console/sync_flags/mirrorDirty': true
-      });
-      E.showToast(`已刪除訂單排程「${schedId}」`, 'success');
+      await commitMultiPath(updates);
+      E.showToast(`已刪除訂單排程「${orderNo}」`, 'success');
       renderAdminPanel();
     } catch (err) {
       E.showToast('刪除排程失敗：' + err.message, 'error');
@@ -4035,10 +4246,12 @@ window.AppConsole = (function () {
         enhancePublicBomCards();
         if (CState.bomEditorOpen) renderBomLivePreview();
         if (S.ui.activeTab === 'admin') {
-          const box = document.getElementById('admin-sub-content');
-          if (box && !box.querySelector('input:focus, select:focus')) {
-            if (CState.adminSubTab === 'schedules') renderAdminSchedules(box);
-            else if (CState.adminSubTab === 'items') renderAdminItems(box);
+          if (CState.adminSubTab === 'schedules') {
+            // 只刷新排程表格列，絕不清空管理員正在填寫的多品項訂單表單
+            renderAdminSchedulesTable();
+          } else if (CState.adminSubTab === 'items') {
+            const box = document.getElementById('admin-sub-content');
+            if (box && !box.querySelector('input:focus, select:focus')) renderAdminItems(box);
           }
         }
       }
@@ -4048,5 +4261,5 @@ window.AppConsole = (function () {
   if (document.readyState === 'complete') initConsole();
   else window.addEventListener('load', initConsole);
 
-  return { handleLoginClick, handleLogoutClick, openScheduleDetailModal };
+  return { handleLoginClick, handleLogoutClick, openOrderDetailModal, openEditOrderModal };
 })();
