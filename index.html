@@ -50,7 +50,7 @@
   <!-- 主分頁導覽列 -->
   <nav class="main-nav" id="main-nav">
     <button type="button" class="nav-tab active" data-tab="inventory">📊 即時庫存</button>
-    <button type="button" class="nav-tab" data-tab="readiness">🚦 出貨齊料評估</button>
+    <button type="button" class="nav-tab" data-tab="readiness">🚦 出貨評估</button>
     <button type="button" class="nav-tab" data-tab="whatif">🧪 模擬試算</button>
     <button type="button" class="nav-tab" data-tab="trace">🔍 批號追溯</button>
     <button type="button" class="nav-tab" data-tab="bom">🧩 製程 BOM</button>
@@ -76,7 +76,7 @@
         <div class="kpi-desc">建議提前備料或留意良率</div>
       </div>
       <div class="kpi-card kpi-green">
-        <div class="kpi-label">🟢 齊料排程數</div>
+        <div class="kpi-label">🟢 備料數</div>
         <div class="kpi-value" id="kpi-green-count">0</div>
         <div class="kpi-desc">含不良率緩衝皆足量</div>
       </div>
@@ -133,7 +133,7 @@
     <section id="panel-readiness" class="tab-panel">
       <div class="panel-header">
         <div>
-          <h2>出貨排程齊料評估（多階倒推含 WIP 與製程損耗）</h2>
+          <h2>出貨排程評估（多階倒推含 WIP 與製程損耗）</h2>
           <p class="muted">依預計出貨日與優先序預扣共用料池；由最終站倒推至原料，先抵成品現貨與站間 WIP 再算各站良率。</p>
         </div>
         <div class="panel-actions">
@@ -279,7 +279,7 @@
   <!-- 手機現場版底部快捷導覽列 -->
   <footer class="mobile-bottom-nav" id="mobile-bottom-nav">
     <button type="button" class="mnav-btn active" data-tab="inventory">📊<span>庫存</span></button>
-    <button type="button" class="mnav-btn" data-tab="readiness">🚦<span>齊料</span></button>
+    <button type="button" class="mnav-btn" data-tab="readiness">🚦<span>備料</span></button>
     <button type="button" class="mnav-btn console-only hidden" data-tab="field">⚡<span>登錄</span></button>
     <button type="button" class="mnav-btn" data-tab="trace">🔍<span>追溯</span></button>
     <button type="button" class="mnav-btn" data-tab="whatif">🧪<span>試算</span></button>
