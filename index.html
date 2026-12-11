@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>現場物料與多階製程管理系統</title>
+  <title>物料管理系統</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="mode-desktop">
-  <!-- 模擬試算沙盒頂部警示條 -->
+  <!-- 模擬試算頂部警示條 -->
   <div id="whatif-banner" class="whatif-banner hidden">
-    <span>🧪 <strong>模擬試算沙盒模式（What-if）運作中</strong> — 目前僅於瀏覽器記憶體模擬，不會更動 Firebase 與試算表正式帳目</span>
+    <span>🧪 <strong>模擬試算（What-if）運作中</strong> — 目前僅於瀏覽器記憶體模擬，不會更動 Firebase 與試算表正式帳目</span>
     <button type="button" class="btn btn-sm btn-light" id="btn-exit-whatif">退出並清除模擬</button>
   </div>
 
@@ -23,14 +23,14 @@
     <div class="topbar-left">
       <div class="brand-logo">🏭</div>
       <div>
-        <h1 class="brand-title">現場物料與製程看板</h1>
+        <h1 class="brand-title">現場物料與製程</h1>
         <div class="brand-sub" id="sync-status-text">連線初始化中...</div>
       </div>
     </div>
 
     <div class="topbar-right">
-      <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-mode" title="手動切換電腦管理版 / 手機現場版">
-        📱 切換手機現場版
+      <button type="button" class="btn btn-outline btn-sm" id="btn-toggle-mode" title="手動切換電腦版 / 手機版">
+        📱 切換手機版
       </button>
 
       <!-- 未登入顯示 -->
@@ -52,7 +52,7 @@
     <button type="button" class="nav-tab active" data-tab="inventory">📊 即時庫存</button>
     <button type="button" class="nav-tab" data-tab="readiness">🚦 出貨齊料評估</button>
     <button type="button" class="nav-tab" data-tab="whatif">🧪 模擬試算</button>
-    <button type="button" class="nav-tab" data-tab="trace">🔍 雙向批號追溯</button>
+    <button type="button" class="nav-tab" data-tab="trace">🔍 批號追溯</button>
     <button type="button" class="nav-tab" data-tab="bom">🧩 製程 BOM</button>
 
     <!-- 登入白名單主控台後解鎖 -->
@@ -148,7 +148,7 @@
     <section id="panel-whatif" class="tab-panel">
       <div class="panel-header">
         <div>
-          <h2>模擬試算模式（What-if 沙盒）</h2>
+          <h2>模擬試算 </h2>
           <p class="muted">自由測試「臨時插急單」、「模擬原料提早進貨」或「某站不良率惡化」，即時查看對既有排程的搶料衝擊。</p>
         </div>
         <div class="panel-actions">
@@ -221,7 +221,7 @@
     <section id="panel-trace" class="tab-panel">
       <div class="panel-header">
         <div>
-          <h2>雙向批號追溯查詢</h2>
+          <h2>批號追溯查詢</h2>
           <p class="muted">輸入成品批號可<strong>反向追查</strong>各階製程與最底層原料；輸入瑕疵原料批號可<strong>正向攔截</strong>已流出至下一端的成品。</p>
         </div>
       </div>
