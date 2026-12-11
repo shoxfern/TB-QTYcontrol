@@ -1059,7 +1059,7 @@ window.AppConsole = (function () {
   function formatLocationFlow(tx) {
     const effType = tx.txType === 'REVERSAL' ? tx.reversalOfType : tx.txType;
     if (effType === 'TRANSFER') return tx.transferDir === 'WH_TO_FLOOR' ? '🏬庫房➔🏭現場' : '🏭現場➔🏬庫房';
-    if (effType === 'WORKLOG') return (tx.isFinalStep && tx.location === 'WH') ? '🏭加工➔🏬直入庫房' : '🏭現場';
+    if (effType === 'WORKLOG') return (tx.isFinalStep && tx.location === 'WH') ? '🏭加工➔🏬庫房' : '🏭現場';
     return tx.location === 'WH' ? '🏬庫房' : '🏭現場';
   }
   function formatOrderTag(tx) {
@@ -3738,7 +3738,7 @@ window.AppConsole = (function () {
           </div>
           <div class="wms-modal-actions">
             <button type="button" class="btn btn-outline" id="ed-ord-cancel">取消</button>
-            <button type="submit" class="btn btn-primary">💾 儲存訂單修改並同步月曆</button>
+            <button type="submit" class="btn btn-primary">💾 儲存訂單修改</button>
           </div>
         </form>
       </div>`;
@@ -3940,7 +3940,7 @@ window.AppConsole = (function () {
     const codes = Object.keys(S.items || {}).sort();
     box.innerHTML = `
       <div class="card" style="margin-bottom:14px;">
-        <h3>＋ 新增料號（雙向增量同步回試算表 01_料號與期初主檔）</h3>
+        <h3>＋ 新增料號</h3>
         <form id="form-add-item">
           <div class="form-row-2" style="grid-template-columns: repeat(3, 1fr);">
             <div><label>型號代碼（不可含 . $ # [ ] /）</label><input type="text" id="it-code" class="input" required placeholder="例如 B-SEMI" /></div>
@@ -4036,7 +4036,7 @@ window.AppConsole = (function () {
           <div class="form-row"><label>備註</label><input type="text" id="ed-note" class="input" value="${E.escapeHtml(it.note || '')}" /></div>
           <div class="wms-modal-actions">
             <button type="button" class="btn btn-outline" id="ed-cancel">取消</button>
-            <button type="submit" class="btn btn-primary">💾 儲存並同步試算表</button>
+            <button type="submit" class="btn btn-primary">💾 儲存</button>
           </div>
         </form>
       </div>`;
@@ -4070,7 +4070,7 @@ window.AppConsole = (function () {
     wrap.className = 'wms-modal-backdrop';
     wrap.innerHTML = `
       <div class="wms-modal">
-        <h3>🔤 變更型號代碼（原子遷移）</h3>
+        <h3>🔤 變更型號</h3>
         <p class="muted">原代碼：<strong>${E.escapeHtml(oldCode)}</strong>（${E.escapeHtml(it.name || '')}）</p>
         <div class="info-callout">將同步遷移：料號主檔 ＋ BOM <strong>${usage.bomRefs.length}</strong> 筆 ＋ 排程 <strong>${usage.schedCount}</strong> 筆 ＋ 單據 <strong>${usage.txCount}</strong> 筆，並回寫試算表。</div>
         <div class="form-row"><label>輸入新的型號代碼（不可含 . $ # [ ] /）</label><input type="text" id="rn-new-code" class="input" required placeholder="例如 ${E.escapeHtml(oldCode)}-V2" /></div>
