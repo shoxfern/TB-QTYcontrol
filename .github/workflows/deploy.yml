@@ -1,0 +1,113 @@
+name: 部署物料系統至 GitHub Pages（自動注入設定＋破除快取）
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. 下載專案原始碼
+        uses: actions/checkout@v4
+
+      - name: 2. 注入 FIREBASE_CONFIG 並自動更新快取版號
+        env:
+          FIREBASE_CONFIG_JSON: ${{ secrets.FIREBASE_CONFIG_JSON }}
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          // 驗證 Secret JSON 格式
+          const rawCfg = (process.env.FIREBASE_CONFIG_JSON || '').trim();
+          if (!rawCfg) {
+            console.error('❌ 找不到 Secret: FIREBASE_CONFIG_JSON，請到 Settings -> Secrets and variables -> Actions 設定。');
+            process.exit(1);
+          }
+          let cfgObj;
+          try {
+            cfgObj = JSON.parse(rawCfg);
+          } catch (e) {
+            console.error('❌ FIREBASE_CONFIG_JSON 不是合法 JSON（請檢查雙引號與最後一行是否多了逗號）：', e.message);
+            process.exit(1);
+          }
+          if (!cfgObj.apiKey || !cfgObj.databaseURL) {
+            console.error('❌ FIREBASE_CONFIG_JSON 缺少 apiKey 或 databaseURL。');
+            process.exit(1);
+          }
+
+          // 建立發布目錄 _site，只複製前端網頁檔案（排除 .json 防止誤傳密鑰檔）
+          const outDir = '_site';
+          fs.rmSync(outDir, { recursive: true, force: true });
+          fs.mkdirSync(outDir, { recursive: true });
+
+          const allowExt = new Set(['.html', '.css', '.js', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.webp', '.webmanifest']);
+          for (const entry of fs.readdirSync('.', { withFileTypes: true })) {
+            if (entry.name.startsWith('.') || entry.name === outDir || entry.name === 'backend') continue;
+            if (entry.isFile() && allowExt.has(path.extname(entry.name).toLowerCase())) {
+              fs.copyFileSync(entry.name, path.join(outDir, entry.name));
+            }
+          }
+
+          // 注入 FIREBASE_CONFIG 至 _site/engine.js
+          const enginePath = path.join(outDir, 'engine.js');
+          if (!fs.existsSync(enginePath)) {
+            console.error('❌ 找不到 engine.js');
+            process.exit(1);
+          }
+          let engineCode = fs.readFileSync(enginePath, 'utf8');
+          const markerRe = /\/\*__FIREBASE_CONFIG__\*\/[\s\S]*?\/\*__END_FIREBASE_CONFIG__\*\//;
+          if (!markerRe.test(engineCode)) {
+            console.error('❌ engine.js 找不到 /*__FIREBASE_CONFIG__*/ 標記，請確認步驟 2 已正確修改。');
+            process.exit(1);
+          }
+          engineCode = engineCode.replace(markerRe, () => JSON.stringify(cfgObj, null, 2));
+          fs.writeFileSync(enginePath, engineCode, 'utf8');
+          console.log('✅ 已成功注入 FIREBASE_CONFIG');
+
+          // 自動替換 index.html 的 ?v= 快取版號
+          const indexPath = path.join(outDir, 'index.html');
+          if (fs.existsSync(indexPath)) {
+            const ver = `${process.env.GITHUB_RUN_NUMBER || Date.now()}-${(process.env.GITHUB_SHA || 'local').slice(0, 7)}`;
+            let html = fs.readFileSync(indexPath, 'utf8');
+            html = html
+              .replace(/(href=["']style\.css)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`)
+              .replace(/(src=["']engine\.js)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`)
+              .replace(/(src=["']console\.js)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`);
+            fs.writeFileSync(indexPath, html, 'utf8');
+            console.log(`✅ 已自動更新快取版號為 ?v=${ver}`);
+          }
+          EOF
+
+      - name: 3. JavaScript 語法防呆檢查（有錯直接攔截不覆蓋線上版）
+        run: |
+          node --check _site/engine.js
+          node --check _site/console.js
+          echo "✅ engine.js 與 console.js 語法檢查全部通過！"
+
+      - name: 4. 設定 GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: 5. 打包網頁檔案
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: 6. 正式發布上線
+        id: deployment
+        uses: actions/deploy-pages@v4
