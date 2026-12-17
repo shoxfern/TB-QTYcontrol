@@ -1104,17 +1104,67 @@ window.AppConsole = (function () {
     mergeMap(S.computed.whLots);
     mergeMap(S.computed.lots);
 
-    const list = Object.keys(combined)
-      .filter(lotNo => combined[lotNo] > 0.0001)
-      .map(lotNo => ({
-        lotNo,
-        inDate: lotDateMap[lotNo] || (lotNo === 'INIT' || lotNo === 'WH-INIT' || lotNo === 'WH-前期餘額' ? '期初庫存' : '既有批號'),
-        sortDate: lotDateMap[lotNo] || (lotNo === 'INIT' || lotNo === 'WH-INIT' || lotNo === 'WH-前期餘額' ? '0000-00-00' : '9999-99-99'),
-        qty: combined[lotNo]
-      }));
+    let totalNeg = 0;
+    const list = [];
+    Object.keys(combined).forEach(lotNo => {
+      const q = combined[lotNo];
+      if (q > 0.0001) {
+        list.push({
+          lotNo,
+          inDate: lotDateMap[lotNo] || (lotNo === 'INIT' || lotNo === 'WH-INIT' || lotNo === 'WH-前期餘額' ? '期初庫存' : '既有批號'),
+          sortDate: lotDateMap[lotNo] || (lotNo === 'INIT' || lotNo === 'WH-INIT' || lotNo === 'WH-前期餘額' ? '0000-00-00' : '9999-99-99'),
+          qty: q
+        });
+      } else if (q < -0.0001) {
+        totalNeg = E.roundQty(totalNeg + Math.abs(q));
+      }
+    });
 
     list.sort((a, b) => a.sortDate.localeCompare(b.sortDate) || a.lotNo.localeCompare(b.lotNo));
-    return list;
+
+    // 先將負數批號（例如報廢打到新批號或超扣成負帳）從可用池抵扣
+    if (totalNeg > 0.0001) {
+      let remNeg = totalNeg;
+      for (const l of list) {
+        if (remNeg <= 0.0001) break;
+        const cut = E.roundQty(Math.min(l.qty, remNeg));
+        l.qty = E.roundQty(l.qty - cut);
+        remNeg = E.roundQty(remNeg - cut);
+      }
+    }
+
+    let cleanList = list.filter(l => l.qty > 0.0001);
+
+    // 直接對齊「即時庫存總數（庫房帳＋現場帳）」，讓報廢與進貨同步反映到出貨端
+    const hasWh = Boolean(S.computed.whStock && Object.prototype.hasOwnProperty.call(S.computed.whStock, matCode));
+    const hasFl = Boolean(S.computed.stock && Object.prototype.hasOwnProperty.call(S.computed.stock, matCode));
+    if (hasWh || hasFl) {
+      const realTotal = E.roundQty(Math.max(0,
+        (hasWh ? (Number(S.computed.whStock[matCode]) || 0) : 0) +
+        (hasFl ? (Number(S.computed.stock[matCode]) || 0) : 0)
+      ));
+      const poolTotal = E.roundQty(cleanList.reduce((acc, l) => acc + l.qty, 0));
+
+      if (realTotal < poolTotal - 0.0001) {
+        let excess = E.roundQty(poolTotal - realTotal);
+        for (const l of cleanList) {
+          if (excess <= 0.0001) break;
+          const cut = E.roundQty(Math.min(l.qty, excess));
+          l.qty = E.roundQty(l.qty - cut);
+          excess = E.roundQty(excess - cut);
+        }
+        cleanList = cleanList.filter(l => l.qty > 0.0001);
+      } else if (realTotal > poolTotal + 0.0001) {
+        cleanList.push({
+          lotNo: '即時庫存補齊',
+          inDate: '即時同步',
+          sortDate: '9999-99-99',
+          qty: E.roundQty(realTotal - poolTotal)
+        });
+      }
+    }
+
+    return cleanList;
   }
 
   function buildVirtualLotPool() {
@@ -1123,6 +1173,8 @@ window.AppConsole = (function () {
     const addMapCodes = (m) => Object.keys(m || {}).forEach(k => { const c = k.split('||')[0]; if (c) codes.add(c); });
     addMapCodes(S.computed.whLots);
     addMapCodes(S.computed.lots);
+    Object.keys(S.computed.whStock || {}).forEach(c => { if (c) codes.add(c); });
+    Object.keys(S.computed.stock || {}).forEach(c => { if (c) codes.add(c); });
     codes.forEach(c => {
       pool[c] = getInboundLotsFifoForMaterial(c).map(l => ({ ...l }));
     });
@@ -2105,17 +2157,19 @@ window.AppConsole = (function () {
 
     if (shortRows.length > 0) {
       const shortText = shortRows.map(r => `${r.itemCode} 缺 ${r.qty}`).join('、');
-      const maxShip = rd && rd.maxShippable != null ? E.roundQty(Number(rd.maxShippable)) : null;
-      const miss = maxShip !== null ? E.roundQty(Math.max(0, rem - maxShip)) : rem;
-      return { light: 'RED', label: miss > 0 ? `不足(${miss})` : '缺料', missingCount: miss, shortageText: shortText };
+      const rootShort = shortRows.find(r => r.itemCode === sc.itemCode);
+      const miss = rootShort ? E.roundQty(Number(rootShort.qty) || 0) : 0;
+      return {
+        light: 'RED',
+        label: miss > 0 ? `不足(${miss})` : '缺料',
+        missingCount: miss > 0 ? miss : rem,
+        shortageText: shortText
+      };
     }
 
+    // 即時庫存跨單 FIFO 已足夠時，不再被舊的 rd.light === 'RED' 鎖死成缺料
     if (rd) {
       const st = String(rd.light || rd.status || '').toUpperCase();
-      if (st === 'RED' || st === 'SHORTAGE' || st === 'CRITICAL') {
-        const miss = rd.maxShippable != null ? E.roundQty(Math.max(0, rem - Number(rd.maxShippable))) : rem;
-        return { light: 'RED', label: `不足(${miss})`, missingCount: miss, shortageText: rd.reason || '底層缺料' };
-      }
       if (st === 'YELLOW' || st === 'WARN' || st === 'RISK') {
         return { light: 'YELLOW', label: '風險', missingCount: 0, shortageText: '' };
       }
@@ -4964,9 +5018,40 @@ function renderFieldScrap(card) {
   }
 
   /* ==================== 9. 生命週期掛載與全站事件同步 ==================== */
+let publicSyncTimer = null;
+  function attachPublicSyncWatcher() {
+    if (S.isDemoMode || CState.publicWatcherAttached) return;
+    ensureFirebaseRefs();
+    if (!S.db) return;
+    CState.publicWatcherAttached = true;
+
+    const triggerSync = () => {
+      clearTimeout(publicSyncTimer);
+      publicSyncTimer = setTimeout(() => {
+        if (typeof E.recomputeAndRender === 'function') {
+          try { E.recomputeAndRender(); } catch {}
+        }
+        onDataUpdated();
+      }, 150);
+    };
+
+    ['items', 'boms', 'schedules', 'transactions'].forEach(branch => {
+      S.db.ref(`public_view/${branch}`).on('value', snap => {
+        S[branch] = snap.val() || {};
+        triggerSync();
+      });
+    });
+  }
+
   function onTabChanged(tabName) {
     scrollActiveNavIntoView(tabName);
     if (tabName === 'inventory') initSmartInventorySearch();
+    else if (tabName === 'readiness') {
+      if (typeof E.recomputeAndRender === 'function') {
+        try { E.recomputeAndRender(); } catch {}
+      }
+      renderShipReminderBar(computeGlobalOrderMaterialAllocations());
+    }
     else if (tabName === 'calendar') renderCalendarPanel();
     else if (tabName === 'bom') renderBomConsole();
     else if (tabName === 'field') renderFieldPanel();
@@ -4975,6 +5060,7 @@ function renderFieldScrap(card) {
   }
 
   function onDataUpdated() {
+    attachPublicSyncWatcher();
     const allocMap = computeGlobalOrderMaterialAllocations();
     renderShipReminderBar(allocMap);
     enhanceAndFilterInventoryTable();
@@ -5000,6 +5086,7 @@ function renderFieldScrap(card) {
   }
 
   function init() {
+    attachPublicSyncWatcher();
     if (CState.initialized) return;
     CState.initialized = true;
 
