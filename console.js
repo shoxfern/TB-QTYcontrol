@@ -89,7 +89,14 @@ window.AppConsole = (function () {
       /* 即時庫存相似搜尋輸入框加強 */
       #inv-smart-search { min-width: 240px; flex: 1 1 280px; }
 
-      .field-mode-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
+      .field-mode-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 16px; }
+      .big-mode-btn.mode-scrap.active { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
+      .reason-chip-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+      .reason-chip {
+        border: 1px solid #cbd5e1; background: #f8fafc; color: #334155;
+        border-radius: 999px; padding: 3px 10px; font-size: 0.78rem; cursor: pointer;
+      }
+      .reason-chip:hover { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
       .big-mode-btn {
         border: 2px solid var(--border); background: var(--surface); border-radius: 14px;
         padding: 14px 8px; cursor: pointer; text-align: center; transition: all 0.15s;
@@ -2742,11 +2749,12 @@ window.AppConsole = (function () {
       return;
     }
 
-    const modes = [
+const modes = [
       { id: 'INBOUND', ico: '📥', label: '進貨入庫' },
       { id: 'TRANSFER', ico: '🔄', label: '庫房/現場調撥' },
       { id: 'WORKLOG', ico: '⚙️', label: '生產報工' },
       { id: 'OUTBOUND', ico: '🚚', label: '出貨扣帳' },
+      { id: 'SCRAP', ico: '🗑️', label: '報廢' },
       { id: 'ADJUST', ico: '⚖️', label: '盤點調整' }
     ];
 
@@ -2765,8 +2773,8 @@ window.AppConsole = (function () {
       </div>
       ${replaceBanner}
       <div class="field-mode-grid">
-        ${modes.map(m => `
-          <button type="button" class="big-mode-btn ${CState.fieldType === m.id ? 'active' : ''}" data-fmode="${m.id}">
+          ${modes.map(m => `
+          <button type="button" class="big-mode-btn ${m.id === 'SCRAP' ? 'mode-scrap' : ''} ${CState.fieldType === m.id ? 'active' : ''}" data-fmode="${m.id}">
             <span class="ico">${m.ico}</span><span>${m.label}</span>
           </button>`).join('')}
       </div>
@@ -2787,6 +2795,7 @@ window.AppConsole = (function () {
     else if (CState.fieldType === 'TRANSFER') renderFieldTransfer(card);
     else if (CState.fieldType === 'WORKLOG') renderFieldWorklog(card);
     else if (CState.fieldType === 'OUTBOUND') renderFieldOutbound(card);
+    else if (CState.fieldType === 'SCRAP') renderFieldScrap(card);
     else renderFieldAdjust(card);
 
     scanAndEnhanceAllControls(card);
@@ -3348,7 +3357,135 @@ window.AppConsole = (function () {
       } catch (err) { E.showToast('調整失敗：' + err.message, 'error'); }
     });
   }
+function renderFieldScrap(card) {
+    const quickReasons = ['外觀刮傷', '尺寸不良', '加工損壞', '摔傷/撞傷', '鏽蝕/變質', '品檢剔除'];
+    card.innerHTML = `
+      <form id="form-scrap">
+        <h3 style="margin-top:0; color:#991b1b;">🗑️ 報廢登記（輸入正數自動扣帳，並計入報廢統計）</h3>
+        <div class="form-row-2">
+          <div><label>報廢日期</label><input type="date" id="fs-date" class="input" value="${localTodayStr(0)}" required /></div>
+          <div>
+            <label>報廢庫別</label>
+            <select id="fs-loc" class="input" data-no-search="1">
+              <option value="FLOOR">🏭 現場帳（預設）</option>
+              <option value="WH">🏬 庫房帳</option>
+            </select>
+          </div>
+        </div>
+        <div id="fs-wh-warn" class="yellow-callout hidden">
+          ⚠️ <strong>庫房同步提醒</strong>：若此型號有接 NAS「TB庫房帳」每日自動同步，請直接改 NAS 庫房 Excel 扣帳（或移至 NG 欄），避免與網頁重複扣帳。
+        </div>
+        <div class="form-row">
+          <label>報廢型號</label>
+          <select id="fs-item" class="input" required>${buildItemOptionsHtml(null, '', 'DUAL')}</select>
+        </div>
+        <div class="form-row-2">
+          <div><label>報廢批號</label><div id="fs-lot-slot"></div></div>
+          <div>
+            <div class="qty-label-row">
+              <label>報廢數量（填正數，支援算式）</label>
+              <button type="button" class="qty-fill-btn" id="btn-fs-fill-all">帶入該批全部</button>
+            </div>
+            <input type="number" id="fs-qty" class="input" min="0.0001" step="0.0001" value="1" required />
+          </div>
+        </div>
+        <div class="form-row">
+          <label>報廢原因（必填，可點下方快捷標籤）</label>
+          <div class="reason-chip-bar">
+            ${quickReasons.map(r => `<button type="button" class="reason-chip" data-rchip="${E.escapeHtml(r)}">${E.escapeHtml(r)}</button>`).join('')}
+          </div>
+          <input type="text" id="fs-reason" class="input" placeholder="如：外觀刮傷、加工做壞、品檢剔除..." required />
+        </div>
+        <button type="submit" class="btn btn-danger btn-block">🗑️ 確認登記報廢並扣帳</button>
+      </form>`;
 
+    const locSel = card.querySelector('#fs-loc');
+    const whWarn = card.querySelector('#fs-wh-warn');
+    const itemSel = card.querySelector('#fs-item');
+    const qtyInp = card.querySelector('#fs-qty');
+    const reasonInp = card.querySelector('#fs-reason');
+
+    const lotCombo = mountSearchCombo(card.querySelector('#fs-lot-slot'), {
+      allowCustom: true, required: true, value: '', placeholder: '選擇要報廢的批號',
+      options: getSmartLotOptions(itemSel.value, locSel.value, true)
+    });
+
+    const syncLots = (autoPick = true) => {
+      whWarn.classList.toggle('hidden', locSel.value !== 'WH');
+      const opts = getSmartLotOptions(itemSel.value, locSel.value, true);
+      lotCombo.setOptions(opts);
+      if (autoPick) {
+        const pos = opts.find(o => o.isPrimaryPos);
+        lotCombo.setValue(pos ? pos.value : (opts[0] ? opts[0].value : ''), true);
+      }
+    };
+    syncLots(true);
+
+    locSel.addEventListener('change', () => syncLots(true));
+    itemSel.addEventListener('change', () => syncLots(true));
+
+    card.querySelector('#btn-fs-fill-all').addEventListener('click', () => {
+      const lot = lotCombo.getValue();
+      const map = locSel.value === 'WH' ? (S.computed.whLots || {}) : (S.computed.lots || {});
+      const avail = E.roundQty(map[`${itemSel.value}||${lot}`] || 0);
+      if (avail > 0) qtyInp.value = String(avail);
+      else E.showToast('該批號目前庫別無正餘量', 'error');
+    });
+
+    card.querySelectorAll('[data-rchip]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tag = btn.dataset.rchip;
+        const cur = reasonInp.value.trim();
+        reasonInp.value = !cur ? tag : (cur.includes(tag) ? cur : `${cur}、${tag}`);
+        reasonInp.focus();
+      });
+    });
+
+    card.querySelector('#form-scrap').addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!resolveAllCalcInputs(card)) return;
+      const itemCode = itemSel.value;
+      const lotNo = lotCombo.getValue();
+      const qty = E.roundQty(parseNumOrExpr(qtyInp.value, 0));
+      const reason = reasonInp.value.trim();
+      if (!itemCode || !lotNo || qty <= 0 || !reason) {
+        return E.showToast('請完整填寫型號、批號、正數報廢數量與原因', 'error');
+      }
+
+      const loc = locSel.value;
+      const map = loc === 'WH' ? (S.computed.whLots || {}) : (S.computed.lots || {});
+      const avail = E.roundQty(map[`${itemCode}||${lotNo}`] || 0);
+      if (qty > avail + 0.0001) {
+        const ok = confirm(`批號「${lotNo}」目前在${loc === 'WH' ? '庫房' : '現場'}餘量僅 ${avail}，報廢 ${qty} 將使該批變為負帳，確定繼續？`);
+        if (!ok) return;
+      }
+
+      const ts = serverNow(), txId = genId('SCR'), logId = genId('LOG'), qId = genId('Q');
+      const tx = {
+        txId, txType: 'ADJUST', subType: 'SCRAP', location: loc, status: 'ACTIVE',
+        txDate: card.querySelector('#fs-date').value || localTodayStr(0),
+        itemCode, goodQty: E.roundQty(-qty), scrapQty: qty, reworkQty: 0,
+        lotNo, consumedLots: [], scrapReason: reason,
+        replacesTxId: CState.replacesTxId || '', operatorAlias: S.auth.alias, createdAt: ts
+      };
+      const audit = {
+        logId, action: 'TX_SCRAP', refTxId: txId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
+        customerOrTarget: loc === 'WH' ? '庫房報廢' : '現場報廢',
+        reason: `報廢 ${qty}：${reason}`, serverTime: ts
+      };
+      try {
+        await commitMultiPath({
+          [`public_view/transactions/${txId}`]: tx,
+          [`private_console/audit_logs/${logId}`]: audit,
+          [`private_console/sync_queue/${qId}`]: { ...audit, tx },
+          'private_console/sync_flags/mirrorDirty': true
+        });
+        CState.replacesTxId = null;
+        E.showToast(`已登記報廢：${itemCode} -${qty}（${lotNo}）`, 'success');
+        renderFieldPanel();
+      } catch (err) { E.showToast('報廢登記失敗：' + err.message, 'error'); }
+    });
+  }
   /* ==================== 5. 流水帳（查詢 / 沖銷作廢 / 更正重開） ==================== */
   function renderLedgerPanel() {
     const mount = document.getElementById('console-ledger-mount');
@@ -3410,8 +3547,8 @@ window.AppConsole = (function () {
         if (st === 'VOIDED' && tx.status !== 'VOIDED') return false;
         if (st === 'REVERSAL' && tx.txType !== 'REVERSAL') return false;
         if (st === 'TRANSFER' && tx.txType !== 'TRANSFER') return false;
-        if (st === 'ADJUST' && tx.txType !== 'ADJUST') return false;
-        if (st === 'SCRAP' && !((Number(tx.scrapQty) || 0) > 0 || (Number(tx.reworkQty) || 0) > 0)) return false;
+        if (st === 'ADJUST' && (tx.txType !== 'ADJUST' || tx.subType === 'SCRAP')) return false;
+        if (st === 'SCRAP' && !((Number(tx.scrapQty) || 0) > 0 || (Number(tx.reworkQty) || 0) > 0 || tx.subType === 'SCRAP')) return false;
         if (kw) {
           const it = S.items && S.items[tx.itemCode];
           const hay = [tx.txId, tx.txDate, tx.txType, tx.itemCode, it && it.drawingNo, it && it.partNo, tx.lotNo, tx.poNumber, tx.invoiceNo, tx.operatorAlias].join(' ');
@@ -3435,7 +3572,7 @@ window.AppConsole = (function () {
       return `
         <tr class="${trCls}">
           <td><strong>${E.escapeHtml(tx.txDate || '--')}</strong><div class="muted" style="font-size:0.75rem;">${E.escapeHtml(tx.txId)}</div></td>
-          <td><strong>${typeLabel[tx.txType] || tx.txType}</strong><div class="muted" style="font-size:0.76rem;">${formatLocationFlow(tx)}</div></td>
+          <td><strong>${(tx.txType === 'ADJUST' && tx.subType === 'SCRAP') ? '🗑️ 報廢' : (typeLabel[tx.txType] || tx.txType)}</strong><div class="muted" style="font-size:0.76rem;">${formatLocationFlow(tx)}</div></td>
           <td><strong>${E.escapeHtml(tx.itemCode)}</strong><div class="muted" style="font-size:0.78rem;">批號：${E.escapeHtml(tx.lotNo || '--')}</div></td>
           <td class="num"><strong>${E.roundQty(Number(tx.goodQty) || 0)}</strong></td>
           <td class="num">${E.roundQty(Number(tx.scrapQty) || 0)} / ${E.roundQty(Number(tx.reworkQty) || 0)}</td>
@@ -3505,7 +3642,7 @@ window.AppConsole = (function () {
       E.showToast(`已完成紅字沖銷（${revId}）`, 'success');
       if (reopenAfter) {
         CState.replacesTxId = txId;
-        CState.fieldType = orig.txType;
+        CState.fieldType = (orig.txType === 'ADJUST' && orig.subType === 'SCRAP') ? 'SCRAP' : orig.txType;
         switchTabSafe('field');
       } else {
         renderLedgerPanel();
