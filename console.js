@@ -85,6 +85,33 @@ window.AppConsole = (function () {
 
       /* 強制隱藏舊版 4 張 KPI 大卡（防呆節點仍保留於 DOM） */
       #kpi-summary { display: none !important; }
+      /* 補齊 3/4/5 欄表單網格排版（一次修復料號主檔、白名單、排程與報工表單） */
+      .form-row-3, .form-row-4, .form-row-5 {
+        display: grid;
+        gap: 10px;
+        margin-bottom: 10px;
+        align-items: end;
+      }
+      .form-row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .form-row-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .form-row-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      .form-row-3 > div, .form-row-4 > div, .form-row-5 > div { min-width: 0; }
+      .form-row-3 label, .form-row-4 label, .form-row-5 label {
+        display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 4px; color: var(--muted);
+      }
+      @media (max-width: 820px) {
+        .form-row-3, .form-row-4, .form-row-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      @media (max-width: 480px) {
+        .form-row-3, .form-row-4, .form-row-5 { grid-template-columns: 1fr; }
+      }
+      body.mode-mobile .form-row-3,
+      body.mode-mobile .form-row-4,
+      body.mode-mobile .form-row-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+      /* 搜尋框最小寬度與換行修正，避免提示字被右側篩選鈕擠壓截斷 */
+      #panel-admin .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      #admin-item-search { min-width: 260px; flex: 1 1 320px; width: auto; max-width: none; }
 
       /* 即時庫存相似搜尋輸入框加強 */
       #inv-smart-search { min-width: 240px; flex: 1 1 280px; }
