@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>物料管理系統</title>
   <link rel="stylesheet" href="style.css?v=1" />
 </head>
@@ -22,6 +22,7 @@
       <div>
         <h1 class="brand-title">現場物料與製程</h1>
         <div class="brand-sub" id="sync-status-text">連線中...</div>
+        <div class="sync-health-wrap" id="sync-health-badges"></div>
       </div>
     </div>
 
@@ -49,7 +50,7 @@
   </nav>
 
   <main class="container">
-    <!-- 隱藏防呆 KPI 節點：不佔畫面任何空間，僅供 engine.js 安全更新數值 -->
+    <!-- 隱藏防呆 KPI 節點：不佔畫面空間，僅供 engine.js 安全更新數值 -->
     <section class="kpi-grid hidden" id="kpi-summary" style="display:none !important;" aria-hidden="true">
       <div class="kpi-card kpi-red" id="kpi-red-card">
         <div class="kpi-value" id="kpi-red-count">0</div>
@@ -77,7 +78,6 @@
       </div>
 
       <div class="filter-bar">
-        <!-- 隱藏原始搜尋框避免 engine.js 濾掉圖號/料號，改由上方強化搜尋框統一模糊篩選 -->
         <input type="text" id="inv-search" class="hidden" style="display:none !important;" value="" aria-hidden="true" />
         <input type="text" id="inv-smart-search" class="input" placeholder="🔍 搜尋型號、品名、圖號、料號、批號（支援相似字與空格多關鍵字）..." autocomplete="off" />
         <div class="chip-group" id="inv-type-chips">
@@ -231,10 +231,10 @@
 
   <footer class="mobile-bottom-nav" id="mobile-bottom-nav">
     <button type="button" class="mnav-btn active" data-tab="inventory">📊<span>庫存</span></button>
-    <button type="button" class="mnav-btn" data-tab="readiness">🚦<span>評估</span></button>
+    <button type="button" class="mnav-btn" data-tab="calendar">📅<span>月曆</span></button>
     <button type="button" class="mnav-btn console-only hidden" data-tab="field">⚡<span>登錄</span></button>
+    <button type="button" class="mnav-btn" data-tab="readiness">🚦<span>評估</span></button>
     <button type="button" class="mnav-btn" data-tab="trace">🔍<span>追溯</span></button>
-    <button type="button" class="mnav-btn" data-tab="whatif">🧪<span>試算</span></button>
   </footer>
 
   <div id="toast-container" class="toast-container"></div>
