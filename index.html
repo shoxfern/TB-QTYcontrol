@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>物料管理系統</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=1" />
 </head>
 <body class="mode-desktop">
   <div id="whatif-banner" class="whatif-banner hidden">
@@ -49,24 +49,19 @@
   </nav>
 
   <main class="container">
-    <section class="kpi-grid" id="kpi-summary">
+    <!-- 隱藏防呆 KPI 節點：不佔畫面任何空間，僅供 engine.js 安全更新數值 -->
+    <section class="kpi-grid hidden" id="kpi-summary" style="display:none !important;" aria-hidden="true">
       <div class="kpi-card kpi-red" id="kpi-red-card">
-        <div class="kpi-label">🔴 缺料／異常</div>
         <div class="kpi-value" id="kpi-red-count">0</div>
         <div class="kpi-desc" id="kpi-red-desc">無異常</div>
       </div>
       <div class="kpi-card kpi-yellow">
-        <div class="kpi-label">🟡 風險／低安全量</div>
         <div class="kpi-value" id="kpi-yellow-count">0</div>
-        <div class="kpi-desc">需留意備料</div>
       </div>
       <div class="kpi-card kpi-green">
-        <div class="kpi-label">🟢 備料充足</div>
         <div class="kpi-value" id="kpi-green-count">0</div>
-        <div class="kpi-desc">可正常出貨</div>
       </div>
       <div class="kpi-card kpi-blue">
-        <div class="kpi-label">⚙️ 站間 WIP</div>
         <div class="kpi-value" id="kpi-wip-count">0</div>
         <div class="kpi-desc" id="kpi-rework-desc">待重工：0</div>
       </div>
@@ -82,7 +77,9 @@
       </div>
 
       <div class="filter-bar">
-        <input type="text" id="inv-search" class="input" placeholder="搜尋型號、圖號、料號、批號..." />
+        <!-- 隱藏原始搜尋框避免 engine.js 濾掉圖號/料號，改由上方強化搜尋框統一模糊篩選 -->
+        <input type="text" id="inv-search" class="hidden" style="display:none !important;" value="" aria-hidden="true" />
+        <input type="text" id="inv-smart-search" class="input" placeholder="🔍 搜尋型號、品名、圖號、料號、批號（支援相似字與空格多關鍵字）..." autocomplete="off" />
         <div class="chip-group" id="inv-type-chips">
           <button type="button" class="chip active" data-filter="ALL">全部</button>
           <button type="button" class="chip" data-filter="RAW">原料</button>
