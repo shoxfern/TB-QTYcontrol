@@ -13,7 +13,7 @@
   </div>
 
   <div id="demo-banner" class="demo-banner hidden">
-    <span>📦 <strong>本機展示模式</strong>（目前顯示範例資料）</span>
+    <span>📦 <strong>展示模式</strong>（目前顯示範例資料）</span>
   </div>
 
   <header class="topbar">
@@ -111,7 +111,7 @@
     <!-- TAB 2：出貨評估 -->
     <section id="panel-readiness" class="tab-panel">
       <div class="panel-header">
-        <h2>出貨排程評估</h2>
+        <h2>出貨排程</h2>
         <div class="panel-actions">
           <button type="button" class="btn btn-outline btn-sm" id="btn-goto-whatif">🧪 模擬試算</button>
         </div>
@@ -170,14 +170,14 @@
         <div class="card">
           <h3>3. 模擬不良率</h3>
           <div class="form-row">
-            <label>配方與站別</label>
+            <label>站別</label>
             <select id="wf-scrap-target" class="input"></select>
           </div>
           <div class="form-row">
             <label>不良率 (%)</label>
             <input type="number" id="wf-scrap-rate" class="input" min="0" max="90" step="0.5" value="10" />
           </div>
-          <button type="button" class="btn btn-primary btn-block" id="btn-wf-add-scrap">＋ 套用不良率</button>
+          <button type="button" class="btn btn-primary btn-block" id="btn-wf-add-scrap">＋不良率</button>
           <ul id="wf-scrap-list" class="mini-list"></ul>
         </div>
       </div>
