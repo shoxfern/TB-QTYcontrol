@@ -641,7 +641,7 @@ window.AppEngine = (function () {
         <th class="num">📊 全廠 / 安全量</th>
         <th>狀態燈號</th>
         <th>站間 WIP（批號）</th>
-        <th>🏬 庫房 &amp; 🏭 現場批號餘量</th>
+        <th>🏬 庫房 &amp; 🏭 現場批號</th>
       `;
     }
 
@@ -649,15 +649,15 @@ window.AppEngine = (function () {
     if (chipBox && !chipBox.dataset.upgradedDual) {
       chipBox.dataset.upgradedDual = '1';
       chipBox.innerHTML = `
-        <button type="button" class="chip active" data-filter="ALL">全部雙帳</button>
-        <button type="button" class="chip" data-filter="WH">🏬 只看庫房帳</button>
-        <button type="button" class="chip" data-filter="FLOOR">🏭 只看現場帳</button>
+        <button type="button" class="chip active" data-filter="ALL">全廠</button>
+        <button type="button" class="chip" data-filter="WH">🏬 庫房帳</button>
+        <button type="button" class="chip" data-filter="FLOOR">🏭 現場帳</button>
         <button type="button" class="chip" data-filter="RAW">原料</button>
         <button type="button" class="chip" data-filter="SEMI">半成品</button>
         <button type="button" class="chip" data-filter="FG">成品</button>
         <button type="button" class="chip chip-danger" data-filter="ALERT">異常/低庫存</button>
         <button type="button" class="chip" data-filter="WIP">有 WIP</button>
-        <button type="button" class="chip" id="btn-toggle-archived">顯示已停用</button>
+        <button type="button" class="chip" id="btn-toggle-archived">已停用</button>
       `;
 
       chipBox.querySelectorAll('[data-filter]').forEach(chip => {
@@ -809,7 +809,7 @@ window.AppEngine = (function () {
     tbody.innerHTML = rows.map(r => {
       const typeCls = r.it.type === 'FG' ? 'badge-fg' : (r.it.type === 'SEMI' ? 'badge-semi' : 'badge-raw');
       const lightHtml = r.status === 'NEG'
-        ? `<span class="badge badge-red">🔴 負帳待補</span>`
+        ? `<span class="badge badge-red">🔴 缺料</span>`
         : (r.status === 'ARCHIVED'
           ? `<span class="badge badge-raw">⚪ 已停用</span>`
           : (r.status === 'LOW'
@@ -830,7 +830,7 @@ window.AppEngine = (function () {
 
       const flLotsHtml = r.flLotEntries.map(l => {
         const cls = l.qty < 0 ? 'lot-pill neg' : 'lot-pill';
-        return `<span class="${cls}" data-jump-lot="${escapeHtml(l.lotNo)}" title="現場批號｜點擊追溯">🏭 ${escapeHtml(l.lotNo)} (${l.qty})</span>`;
+        return `<span class="${cls}" data-jump-lot="${escapeHtml(l.lotNo)}" title="現場批號追溯">🏭 ${escapeHtml(l.lotNo)} (${l.qty})</span>`;
       }).join('');
 
       const lotsCombined = (whLotsHtml || flLotsHtml) ? `${whLotsHtml}${flLotsHtml}` : `<span class="muted">--</span>`;
@@ -873,7 +873,7 @@ window.AppEngine = (function () {
     const el = document.getElementById(containerId);
     if (!el) return;
     if (!list || list.length === 0) {
-      el.innerHTML = `<div class="empty-state">目前沒有待出貨排程。</div>`;
+      el.innerHTML = `<div class="empty-state">目前沒有出貨排程。</div>`;
       return;
     }
 
@@ -893,7 +893,7 @@ window.AppEngine = (function () {
         }).join('');
         shortageHtml = `
           <div class="shortage-box ${isYellow ? 'yellow' : ''}">
-            <strong>${isYellow ? '⚠️ 損耗風險提醒（理論夠料，但加計不良率緩衝尚缺）：' : '❌ 全廠底層缺料明細（已計入庫房＋現場，並預扣先出排程）：'}</strong>
+            <strong>${isYellow ? '⚠️ 損耗風險提醒：' : '❌ 全廠缺料明細：'}</strong>
             <ul style="margin:6px 0 0 18px; padding:0;">${lines}</ul>
           </div>`;
       }
@@ -970,7 +970,7 @@ window.AppEngine = (function () {
           opts.push(`<option value="${escapeHtml(val)}">${escapeHtml(outCode)} 站${st.seq} ${escapeHtml(st.processName)}（原 ${pct}%）</option>`);
         });
       });
-      scrapSel.innerHTML = opts.join('') || `<option value="">尚未建立製程 BOM</option>`;
+      scrapSel.innerHTML = opts.join('') || `<option value="">尚未建立BOM</option>`;
       if (prev) scrapSel.value = prev;
     }
 
@@ -1081,7 +1081,7 @@ window.AppEngine = (function () {
 
   function renderDownstreamTreeHtml(node) {
     if (!node) return '';
-    if (node.cycleStop) return `<div class="trace-node">↻ 已追蹤至關聯節點 ${escapeHtml(node.key)}</div>`;
+    if (node.cycleStop) return `<div class="trace-node">↻ 追蹤至關聯點 ${escapeHtml(node.key)}</div>`;
 
     const shipHtml = (node.shipments || []).map(tx => `
       <div class="trace-node shipped">
@@ -1099,7 +1099,7 @@ window.AppEngine = (function () {
         <strong>${escapeHtml(node.itemCode)}</strong> ｜ 批號 <code>${escapeHtml(node.lotNo)}</code>
         <span class="badge badge-blue">🏬庫房 ${node.whRemain}｜🏭現場 ${node.floorRemain}</span>
         ${shipHtml}
-        ${childHtml || (shipHtml ? '' : '<div class="muted">尚未進一步投入加工或出貨</div>')}
+        ${childHtml || (shipHtml ? '' : '<div class="muted">未投入加工或出貨</div>')}
       </div>`;
   }
 
@@ -1114,7 +1114,7 @@ window.AppEngine = (function () {
     out.innerHTML = res.roots.map(root => {
       const alertBanner = root.shippedAlerts.length > 0
         ? `<div class="trace-alert-banner">
-            🚨 流出警報：此批號（或其衍生成品）已有 <strong>${root.shippedAlerts.reduce((a, b) => a + (Number(b.qty) || 0), 0)}</strong> 單位出貨至下一端！
+            🚨 流出警報：此批號（或其衍生成品）已有 <strong>${root.shippedAlerts.reduce((a, b) => a + (Number(b.qty) || 0), 0)}</strong> 單位出貨！
             <ul style="margin:6px 0 0 18px; font-weight:500;">
               ${root.shippedAlerts.map(a => `<li>出貨日 ${escapeHtml(a.txDate)}（${a.location === 'WH' ? '庫房出' : '現場出'}）｜${escapeHtml(a.itemCode)}［${escapeHtml(a.lotNo)}］× ${a.qty}（單號 ${escapeHtml(a.txId)}）</li>`).join('')}
             </ul>
@@ -1128,7 +1128,7 @@ window.AppEngine = (function () {
           <h3>批號節點：${escapeHtml(root.itemCode)} — <code>${escapeHtml(root.lotNo)}</code></h3>
           ${alertBanner}
           <div class="trace-grid">
-            <div><h4>⬆️ 反向追溯（來源原料、庫房調撥與製程族譜）</h4>${renderUpstreamTreeHtml(root.upstream)}</div>
+            <div><h4>⬆️ 反向追溯（來源原料、庫房調撥與製程）</h4>${renderUpstreamTreeHtml(root.upstream)}</div>
             <div><h4>⬇️ 正向追蹤（流向半成品、併批成品與出貨攔截）</h4>${renderDownstreamTreeHtml(root.downstream)}</div>
           </div>
         </div>`;
@@ -1222,7 +1222,7 @@ window.AppEngine = (function () {
     document.body.classList.toggle('mode-mobile', mode === 'mobile');
     document.body.classList.toggle('mode-desktop', mode !== 'mobile');
     const btn = document.getElementById('btn-toggle-mode');
-    if (btn) btn.textContent = mode === 'mobile' ? '🖥️ 切換電腦管理版' : '📱 切換手機現場版';
+    if (btn) btn.textContent = mode === 'mobile' ? '🖥️ 切換電腦版' : '📱 切換手機版';
   }
 
   function toggleViewMode() {
