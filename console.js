@@ -1,15 +1,13 @@
 /**
- * 現場物料與多階製程管理系統 - 主控台、統一跨單 FIFO 引擎、同步健康燈與防呆總成 (V4: console.js)
+ * 現場物料與多階製程管理系統 - 主控台、統一跨單 FIFO、零組件追溯、歷史舊單與自動扣帳總成 (V5: console.js)
  * ----------------------------------------------------------------------
- * V4 整合升級：
- * 1. 上方導覽列水平滑動拉桿＋自動置中；移除 4 張 KPI 大卡、保留 7 天提醒橫幅。
- * 2. 左上角「雲端同步健康燈」：即時顯示庫房帳與 OPOR 最後成功同步時間（逾 18 小時或讀檔異常亮橘燈）。
- * 3. 統一計算引擎（負帳抵扣＋對齊庫房/現場即時總數＋先扣成品現貨＋跨單不重複 FIFO），
- *    讓「🚦 出貨評估」、「📅 出貨月曆」與「🔔 7天提醒」100% 同調（並可切換是否計入 BOM 損耗緩衝）。
- * 4. 修復前後端自動結案互打（支援 reopenedAt 防護、preCloseShippedQty 與遞減式虛擬庫房餘額池）。
- * 5. 整合獨立「🗑️ 報廢」表單、Excel 託管庫房防重複扣帳警示、報工下拉選批號與新增分攤列、
- *    流水帳更正重開自動預填原單、作廢重開自動清舊快照、改號同步更新用料快照、
- *    即時庫存跨欄位模糊搜尋連動 CSV 匯出，以及全部出貨搜尋點批號一鍵反查。
+ * V5 完整整合功能：
+ * 1. 上方導覽列水平滑動拉桿＋自動置中；左上角「雲端同步健康燈」顯示庫房帳與 OPOR 最後同步狀態。
+ * 2. 統一跨單 FIFO 引擎（負帳抵扣＋對齊即時庫存＋先扣成品現貨），出貨評估、出貨月曆與 7 天提醒 100% 同調。
+ * 3. 點擊訂單用料表的任一成品列，展開「組成零組件＋進貨批號／進貨日／進貨來源」，並支援直接修改鎖定（不動現有庫存）。
+ * 4. 主控台新增「📜 歷史舊單建檔」分頁，可手動 KEY 過去舊出貨紀錄與零組件來源（受排程保護、不動現有庫存）。
+ * 5. 自動收檔同步扣除庫房「非 Excel 託管」批號，並於已結案未扣帳訂單提供「🚚 補扣庫存」一鍵按鈕。
+ * 6. 整合獨立「🗑️ 報廢」表單、Excel 託管防重複扣帳警示、報工下拉選批號、更正重開預填、改號同步快照與批號一鍵反查。
  */
 
 window.AppConsole = (function () {
@@ -29,8 +27,11 @@ window.AppConsole = (function () {
     reopenDraft: null,
     ledgerSearch: '',
     ledgerStatus: 'ALL',  // ALL | ACTIVE | SCRAP | ADJUST | TRANSFER | VOIDED | REVERSAL
-    adminSubTab: 'schedules', // schedules | items | whitelist | audit
+    adminSubTab: 'schedules', // schedules | history | items | whitelist | audit
     schedViewFilter: 'OPEN',  // OPEN | CLOSED | ALL
+    histEditSchedId: null,
+    histSearchKw: '',
+    histFilterMode: 'ALL_CLOSED', // ALL_CLOSED | HIST
     itemSearchKw: '',
     itemTypeFilter: 'ALL',    // ALL | RAW | SEMI | FG | ARCHIVED
     invSmartSearch: '',
@@ -59,7 +60,7 @@ window.AppConsole = (function () {
     readinessObserver: null
   };
 
-  /* ==================== 0. 注入完整樣式（含橫向拉桿、3/4/5 欄網格、報廢與健康燈） ==================== */
+  /* ==================== 0. 注入完整樣式 ==================== */
   function injectConsoleStyles() {
     if (document.getElementById('console-injected-styles')) return;
     const style = document.createElement('style');
@@ -99,7 +100,7 @@ window.AppConsole = (function () {
       .sync-pill.warn { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
       .sync-pill.err { background: #fef2f2; border-color: #fca5a5; color: #991b1b; }
 
-      /* 補齊 3/4/5 欄表單網格排版（一次修復料號主檔、白名單、排程與報工表單） */
+      /* 3/4/5 欄表單網格排版 */
       .form-row-3, .form-row-4, .form-row-5 {
         display: grid; gap: 10px; margin-bottom: 10px; align-items: end;
       }
@@ -120,12 +121,12 @@ window.AppConsole = (function () {
       body.mode-mobile .form-row-4,
       body.mode-mobile .form-row-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
-      /* 搜尋框最小寬度與換行修正，避免提示字被擠壓截斷 */
+      /* 搜尋框最小寬度修正 */
       #inv-smart-search { min-width: 240px; flex: 1 1 280px; }
       #panel-admin .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       #admin-item-search { min-width: 260px; flex: 1 1 320px; width: auto; max-width: none; }
 
-      /* 現場登錄 6 欄模式按鈕（含獨立報廢紅框） */
+      /* 現場登錄 6 欄模式按鈕 */
       .field-mode-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 16px; }
       .big-mode-btn {
         border: 2px solid var(--border); background: var(--surface); border-radius: 14px;
@@ -231,6 +232,7 @@ window.AppConsole = (function () {
       .mat-trace-table tr.row-shortage td { background: #fef2f2; color: #991b1b; }
       .mat-edit-row { display: grid; grid-template-columns: 1.2fr 1.2fr 115px 90px auto; gap: 6px; margin-bottom: 6px; align-items: center; }
       @media (max-width: 680px) { .mat-edit-row { grid-template-columns: 1fr 1fr; } }
+
       /* 點擊成品展開零組件與進貨追溯抽屜 */
       .mat-trace-table tr.mat-row-clickable { cursor: pointer; transition: background 0.12s; }
       .mat-trace-table tr.mat-row-clickable:hover td { filter: brightness(0.96); }
@@ -310,7 +312,7 @@ window.AppConsole = (function () {
       .wms-combo-opt-left { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .wms-combo-empty { padding: 10px 12px; color: var(--muted); font-size: 0.84rem; text-align: center; }
 
-      /* 公開 7 天前出貨倒數與異常提醒橫幅（保留） */
+      /* 公開 7 天前出貨倒數與異常提醒橫幅 */
       .ship-reminder-bar {
         background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
         border: 2px solid #f59e0b; border-radius: 12px;
@@ -975,6 +977,16 @@ window.AppConsole = (function () {
     return Boolean(it && it.whManagedByExcel);
   }
 
+  function isWhExcelSyncedLot(itemCode, lotNo) {
+    if (!itemCode || !lotNo) return false;
+    if (lotNo === 'WH-前期餘額') return true;
+    return Object.values(S.transactions || {}).some(tx =>
+      tx && tx.status === 'ACTIVE' && tx.txType === 'INBOUND' &&
+      tx.location === 'WH' && tx.source === 'WH_LEDGER_SYNC' &&
+      tx.itemCode === itemCode && String(tx.lotNo || '').trim() === String(lotNo).trim()
+    );
+  }
+
   function getAvailableLotsForItem(itemCode, location = 'FLOOR') {
     const map = location === 'WH' ? (S.computed.whLots || {}) : (S.computed.lots || {});
     const list = [];
@@ -1116,7 +1128,7 @@ window.AppConsole = (function () {
     });
   }
 
-  /* ==================== 0.8 統一全域跨訂單 FIFO 依序扣帳引擎（負帳抵扣＋對齊即時庫存＋先扣成品） ==================== */
+  /* ==================== 0.8 統一全域跨訂單 FIFO 依序扣帳引擎 ==================== */
   function getInboundLotsFifoForMaterial(matCode) {
     const lotDateMap = {};
     Object.values(S.transactions || {}).forEach(tx => {
@@ -1168,7 +1180,6 @@ window.AppConsole = (function () {
 
     let cleanList = list.filter(l => l.qty > 0.0001);
 
-    // 強制對齊即時庫存總數（庫房帳＋現場帳），讓報廢與進貨 100% 即時連動
     const hasWh = Boolean(S.computed.whStock && Object.prototype.hasOwnProperty.call(S.computed.whStock, matCode));
     const hasFl = Boolean(S.computed.stock && Object.prototype.hasOwnProperty.call(S.computed.stock, matCode));
     if (hasWh || hasFl) {
@@ -1264,7 +1275,10 @@ window.AppConsole = (function () {
         merged[idxMap[k]].qty = E.roundQty(merged[idxMap[k]].qty + Number(r.qty));
       } else {
         idxMap[k] = merged.length;
-        merged.push({ itemCode: r.itemCode, lotNo: r.lotNo, inDate: r.inDate || '--', qty: E.roundQty(Number(r.qty)), role: r.role || 'RAW' });
+        const copy = { itemCode: r.itemCode, lotNo: r.lotNo, inDate: r.inDate || '--', qty: E.roundQty(Number(r.qty)), role: r.role || 'RAW' };
+        if (Array.isArray(r.components) && r.components.length) copy.components = r.components;
+        if (r.sourceNote) copy.sourceNote = r.sourceNote;
+        merged.push(copy);
       }
     });
     return merged;
@@ -1325,7 +1339,6 @@ window.AppConsole = (function () {
       return String(a.sc.schedId || '').localeCompare(String(b.sc.schedId || ''));
     });
 
-    // Pass 1：先扣除手動修正鎖定批號
     openList.forEach(({ sc, rem }) => {
       if (sc.manualOverride && Array.isArray(sc.materialBreakdown)) {
         sc.materialBreakdown.forEach(r => deductManualFromVirtualPool(pool, r.itemCode, r.lotNo, Number(r.qty) || 0));
@@ -1333,7 +1346,6 @@ window.AppConsole = (function () {
       }
     });
 
-    // Pass 2：先扣現有成品，再針對剩餘需生產數逐階展開消耗虛擬批號池
     const allocateRecursive = (itemCode, needQty, isRoot, depth, rowsOut, visiting) => {
       if (!itemCode || needQty <= 0.0001 || depth > 8 || visiting.has(itemCode)) return { stockUsed: 0, produced: 0 };
       const bom = S.boms && S.boms[itemCode];
@@ -1522,7 +1534,7 @@ window.AppConsole = (function () {
     });
   }
 
-  /* ==================== 0.9 交庫房且達出貨日自動結案（對齊 V5：遞減庫房池＋reopenedAt 防護） ==================== */
+  /* ==================== 0.9 交庫房且達出貨日自動結案（同步扣除庫房非 Excel 批號） ==================== */
   function getScheduleDeliveredToWhQty(schedId) {
     let sum = 0;
     Object.values(S.transactions || {}).forEach(tx => {
@@ -1546,6 +1558,20 @@ window.AppConsole = (function () {
     const whAutoClosePool = {};
     Object.entries(S.computed.whStock || {}).forEach(([c, q]) => {
       whAutoClosePool[c] = E.roundQty(Math.max(0, Number(q) || 0));
+    });
+
+    // 收集庫房中「非 TB庫房帳 Excel 託管」的正數批號，供自動結案時同步寫入 OUTBOUND 扣帳
+    const whNonExcelPool = {};
+    Object.entries(S.computed.whLots || {}).forEach(([k, q]) => {
+      const qtyVal = E.roundQty(Number(q) || 0);
+      if (qtyVal <= 0.0001) return;
+      const [code, lotNo] = k.split('||');
+      if (!code || !lotNo || isWhExcelSyncedLot(code, lotNo)) return;
+      if (!whNonExcelPool[code]) whNonExcelPool[code] = [];
+      whNonExcelPool[code].push({ lotNo, qty: qtyVal });
+    });
+    Object.values(whNonExcelPool).forEach(arr => {
+      arr.sort((a, b) => (a.lotNo === 'WH-INIT' ? -1 : (b.lotNo === 'WH-INIT' ? 1 : a.lotNo.localeCompare(b.lotNo))));
     });
 
     const candidates = Object.values(S.schedules || {})
@@ -1590,6 +1616,53 @@ window.AppConsole = (function () {
             updates[`public_view/schedules/${sc.schedId}/snapshotSource`] = 'FIFO_AUTO_CLOSE';
           }
         }
+
+        // 對庫房中非 Excel 託管的批號自動建立 OUTBOUND 扣帳單，讓即時庫存同步扣除消失
+        let needOut = remNeeded;
+        const availManualLots = whNonExcelPool[sc.itemCode] || [];
+        let subIdx = 0;
+
+        const deductLotObj = (l, cap) => {
+          if (!l || l.qty <= 0.0001 || needOut <= 0.0001) return;
+          const take = E.roundQty(Math.min(l.qty, needOut, cap || needOut));
+          if (take <= 0.0001) return;
+          l.qty = E.roundQty(l.qty - take);
+          needOut = E.roundQty(needOut - take);
+          subIdx++;
+
+          const outTxId = `${genId('AOUT')}${subIdx > 1 ? '-' + subIdx : ''}`;
+          const outLogId = genId('LOGAO');
+          const outQId = genId('QAO');
+          const outTx = {
+            txId: outTxId, txType: 'OUTBOUND', location: 'WH', status: 'ACTIVE',
+            txDate: sc.dueDate || today, itemCode: sc.itemCode,
+            goodQty: take, scrapQty: 0, reworkQty: 0, lotNo: l.lotNo,
+            schedId: sc.schedId, poNumber: getOrderNo(sc), poLine: sc.poLine || '',
+            invoiceNo: sc.invoiceNo || '', consumedLots: [],
+            source: 'AUTO_CLOSE_OUTBOUND', operatorAlias: '系統自動結案', createdAt: ts
+          };
+          const outAudit = {
+            logId: outLogId, action: 'TX_CREATE', refTxId: outTxId,
+            operatorEmail: S.auth.email, operatorAlias: '系統自動結案',
+            customerOrTarget: `PO:${getOrderNo(sc)}`,
+            reason: `自動結案同步扣除庫房批號（${l.lotNo}）`, serverTime: ts
+          };
+          updates[`public_view/transactions/${outTxId}`] = outTx;
+          updates[`private_console/audit_logs/${outLogId}`] = outAudit;
+          updates[`private_console/sync_queue/${outQId}`] = { ...outAudit, tx: outTx };
+        };
+
+        // 優先照快照指定批號扣，再依 FIFO 扣剩餘非 Excel 批號
+        const snapRows = Array.isArray(sc.materialBreakdown) ? sc.materialBreakdown : [];
+        snapRows.filter(r => r && r.itemCode === sc.itemCode && r.lotNo).forEach(r => {
+          const hit = availManualLots.find(x => x.lotNo === r.lotNo);
+          if (hit) deductLotObj(hit, Number(r.qty) || needOut);
+        });
+        for (const l of availManualLots) {
+          if (needOut <= 0.0001) break;
+          deductLotObj(l, needOut);
+        }
+
         closedNames.push(`${getOrderNo(sc)}(${sc.itemCode})`);
       }
     });
@@ -1601,13 +1674,13 @@ window.AppConsole = (function () {
       const logRec = {
         logId, action: 'SCHED_AUTO_CLOSE', refTxId: `AUTO-${closedNames.length}`,
         operatorEmail: S.auth.email, operatorAlias: '系統自動結案',
-        customerOrTarget: '', reason: `已交庫房且達出貨日自動收檔並鎖存用料：${closedNames.join('、')}`, serverTime: ts
+        customerOrTarget: '', reason: `已交庫房且達出貨日自動收檔並扣帳：${closedNames.join('、')}`, serverTime: ts
       };
       updates[`private_console/audit_logs/${logId}`] = logRec;
       updates[`private_console/sync_queue/${qId}`] = logRec;
       updates['private_console/sync_flags/mirrorDirty'] = true;
       await commitMultiPath(updates);
-      E.showToast(`✅ 已自動結案 ${closedNames.length} 筆並留存用料紀錄`, 'success');
+      E.showToast(`✅ 已自動結案 ${closedNames.length} 筆並同步扣除即時庫存`, 'success');
     } catch {} finally {
       CState.isCheckingAutoClose = false;
     }
@@ -1979,8 +2052,7 @@ window.AppConsole = (function () {
     });
   }
 
-  /* ==================== [階段 3-1 結束，請接著貼 3-2] ==================== */
-                     /* ==================== 1. 資料庫寫入、導覽列拉桿置中與雲端同步健康燈 ==================== */
+  /* ==================== 1. 資料庫寫入、導覽列拉桿置中與雲端同步健康燈 ==================== */
   function buildItemOptionsHtml(typeFilter = null, selectedCode = '', stockMode = 'DUAL') {
     const items = Object.values(S.items || {})
       .filter(it => it && !it.archived && (!typeFilter || (Array.isArray(typeFilter) ? typeFilter.includes(it.type) : it.type === typeFilter)))
@@ -2220,7 +2292,6 @@ window.AppConsole = (function () {
       });
     }
 
-    // 攔截原本的匯出按鈕，改為匯出「畫面篩選後（含圖號／料號）」的精準清單
     const csvBtn = document.getElementById('btn-export-csv');
     if (csvBtn && csvBtn.dataset.smartCsvBound !== '1') {
       csvBtn.dataset.smartCsvBound = '1';
@@ -2241,7 +2312,8 @@ window.AppConsole = (function () {
     enhanceAndFilterInventoryTable();
   }
 
-  /* ==================== 3. 統一出貨評估、公開提醒、出貨月曆與全部出貨搜尋 ==================== */
+  /* ==================== [V5 第 1/3 段結束，請接著貼第 2/3 段] ==================== */
+  /* ==================== 3. 統一出貨評估、公開提醒、出貨月曆、零組件展開與一鍵補扣 ==================== */
   function ensureCalendarTabAndPanel() {
     const nav = document.getElementById('main-nav');
     if (nav && !nav.querySelector('.nav-tab[data-tab="calendar"]')) {
@@ -2285,13 +2357,6 @@ window.AppConsole = (function () {
     }
   }
 
-  function getReadinessEntry(schedId) {
-    const r = S.computed && S.computed.readiness;
-    if (!r) return null;
-    if (Array.isArray(r)) return r.find(x => x && x.schedId === schedId) || null;
-    return r[schedId] || null;
-  }
-
   function getScheduleLightInfo(sc, allocMap = null) {
     if (!sc) return { light: 'CLOSED', label: '已結案', missingCount: 0, shortageText: '' };
     const qty = E.roundQty(Number(sc.qty) || 0);
@@ -2318,7 +2383,6 @@ window.AppConsole = (function () {
       };
     }
 
-    // 即時庫存跨單 FIFO 已足夠時，若距離出貨日 <= 3 天且尚有未生產數則標示「風險」
     const diff = diffDaysFromToday(sc.dueDate);
     if (pack.needProduce > 0.0001 && diff !== null && diff <= 3) {
       return { light: 'YELLOW', label: '趕工風險', missingCount: 0, shortageText: `尚需生產 ${pack.needProduce} 顆且交期逼近` };
@@ -2360,7 +2424,7 @@ window.AppConsole = (function () {
       const toolbarHtml = `
         <div class="readiness-toolbar">
           <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:0.86rem;">
-            <strong>統一跨單 FIFO 評估（與出貨月曆 100% 同調）</strong>
+            <strong>統一跨單 FIFO 評估（與出貨月曆同步）</strong>
             <span class="badge badge-green">🟢 足夠 ${cntGreen}</span>
             <span class="badge badge-yellow">🟡 風險 ${cntYellow}</span>
             <span class="badge badge-red">🔴 缺料/異常 ${cntRed}</span>
@@ -2770,7 +2834,10 @@ window.AppConsole = (function () {
         const info = getScheduleLightInfo(sc, allocMap);
         const pack = getOrderMaterialPack(sc, allocMap);
         const it = S.items && S.items[sc.itemCode];
-        const matSearchTxt = (pack.rows || []).map(r => `${r.itemCode} ${r.lotNo} ${r.inDate || ''}`).join(' ');
+        const matSearchTxt = (pack.rows || []).map(r => {
+          const compTxt = Array.isArray(r.components) ? r.components.map(c => `${c.itemCode} ${c.lotNo} ${c.sourceNote || ''}`).join(' ') : '';
+          return `${r.itemCode} ${r.lotNo} ${r.inDate || ''} ${compTxt}`;
+        }).join(' ');
         const haystack = [
           sc.schedId, getOrderNo(sc), sc.poLine || '', sc.invoiceNo || '',
           sc.itemCode, it ? (it.name || '') : '', sc.drawingNo || (it && it.drawingNo) || '',
@@ -2949,7 +3016,8 @@ window.AppConsole = (function () {
     renderFilteredRows();
   }
 
-function findInboundInfoForLot(itemCode, lotNo) {
+  /* ==================== 3.5 成品零組件追溯、修改鎖定與已結案一鍵補扣庫存 ==================== */
+  function findInboundInfoForLot(itemCode, lotNo) {
     const code = String(itemCode || '').trim();
     const lot = String(lotNo || '').trim();
     if (!code || !lot || lot === '--' || lot === '待補進貨批號') return null;
@@ -3015,7 +3083,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
     const lotLow = lot.toLowerCase();
     const selfInbound = findInboundInfoForLot(code, lot);
 
-    // 1. 優先顯示已手動鎖定或歷史補登的零組件清單
     if (Array.isArray(row.components) && row.components.length > 0) {
       return {
         mode: 'MANUAL',
@@ -3037,7 +3104,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
       };
     }
 
-    // 2. 從同型號同批號的生產報工 (WORKLOG) 抓出實際消耗的零組件與各件進貨來源
     const wkList = Object.values(S.transactions || {}).filter(tx =>
       tx && tx.status === 'ACTIVE' && tx.txType === 'WORKLOG' &&
       tx.itemCode === code && String(tx.lotNo || '').trim().toLowerCase() === lotLow
@@ -3096,7 +3162,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
       };
     }
 
-    // 3. 若無報工紀錄但該成品有建立 BOM，列出 BOM 零組件結構作參考
     const bom = S.boms && S.boms[code];
     if (bom && Array.isArray(bom.steps) && bom.steps.length > 0) {
       const bomMap = {};
@@ -3134,7 +3199,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
       }
     }
 
-    // 4. 外購成品或單純原料（無下階 BOM）
     return {
       mode: 'DIRECT',
       modeLabel: '直接進貨／無下階 BOM',
@@ -3367,6 +3431,80 @@ function findInboundInfoForLot(itemCode, lotNo) {
     scanAndEnhanceAllControls(wrap);
   }
 
+  async function handleBackfillDeductClosedSchedule(schedId, needQty) {
+    if (!S.auth.isAuthorized) return E.showToast('請先登入主控台', 'error');
+    const sc = S.schedules && S.schedules[schedId];
+    if (!sc || needQty <= 0.0001) return;
+
+    const code = sc.itemCode;
+    const plan = [];
+    let rem = E.roundQty(needQty);
+    const whMap = {};
+    const flMap = {};
+    getAvailableLotsForItem(code, 'WH').forEach(l => { if (l.qty > 0.0001) whMap[l.lotNo] = l.qty; });
+    getAvailableLotsForItem(code, 'FLOOR').forEach(l => { if (l.qty > 0.0001) flMap[l.lotNo] = l.qty; });
+
+    const takeFrom = (loc, lotNo, maxTake) => {
+      const m = loc === 'WH' ? whMap : flMap;
+      const avail = E.roundQty(m[lotNo] || 0);
+      if (avail <= 0.0001 || rem <= 0.0001) return;
+      const take = E.roundQty(Math.min(avail, rem, maxTake || rem));
+      if (take <= 0.0001) return;
+      m[lotNo] = E.roundQty(avail - take);
+      rem = E.roundQty(rem - take);
+      plan.push({ loc, lotNo, qty: take, isExcel: loc === 'WH' && isWhExcelSyncedLot(code, lotNo) });
+    };
+
+    const mb = Array.isArray(sc.materialBreakdown) ? sc.materialBreakdown : [];
+    mb.filter(r => r && r.itemCode === code && r.lotNo).forEach(r => {
+      takeFrom('WH', r.lotNo, Number(r.qty) || rem);
+      takeFrom('FLOOR', r.lotNo, rem);
+    });
+
+    Object.keys(whMap).filter(l => !isWhExcelSyncedLot(code, l)).forEach(l => takeFrom('WH', l, rem));
+    Object.keys(flMap).forEach(l => takeFrom('FLOOR', l, rem));
+    Object.keys(whMap).filter(l => isWhExcelSyncedLot(code, l)).forEach(l => takeFrom('WH', l, rem));
+
+    if (plan.length === 0) {
+      return E.showToast(`${code} 目前即時庫存已為 0，無需重複補扣`, 'info');
+    }
+
+    const linesTxt = plan.map(p => `• ${p.loc === 'WH' ? '🏬庫房' : '🏭現場'}｜批號 ${p.lotNo}：-${p.qty}${p.isExcel ? '（⚠️Excel託管批，若Excel未歸零可能重複扣）' : ''}`).join('\n');
+    const ok = confirm(`確定為已結案訂單「${getOrderNo(sc)} (${code})」補扣即時庫存？\n\n${linesTxt}${rem > 0.0001 ? `\n\n（註：即時庫存僅餘 ${E.roundQty(needQty - rem)}，其餘 ${rem} 不足將略過）` : ''}`);
+    if (!ok) return;
+
+    const ts = serverNow();
+    const updates = { 'private_console/sync_flags/mirrorDirty': true };
+    plan.forEach((p, idx) => {
+      const txId = `${genId('OUT')}${plan.length > 1 ? '-' + (idx + 1) : ''}`;
+      const logId = genId('LOG');
+      const qId = genId('Q');
+      const tx = {
+        txId, txType: 'OUTBOUND', location: p.loc, status: 'ACTIVE',
+        txDate: (/^\d{4}-\d{2}-\d{2}$/.test(sc.dueDate || '') ? sc.dueDate : localTodayStr(0)),
+        itemCode: code, goodQty: p.qty, scrapQty: 0, reworkQty: 0, lotNo: p.lotNo,
+        schedId: sc.schedId, poNumber: getOrderNo(sc), poLine: sc.poLine || '',
+        invoiceNo: sc.invoiceNo || '', consumedLots: [],
+        source: 'MANUAL_BACKFILL_OUTBOUND', operatorAlias: S.auth.alias, createdAt: ts
+      };
+      const audit = {
+        logId, action: 'TX_CREATE', refTxId: txId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
+        customerOrTarget: `PO:${getOrderNo(sc)}`, reason: `已結案訂單補扣庫存（批號:${p.lotNo}）`, serverTime: ts
+      };
+      updates[`public_view/transactions/${txId}`] = tx;
+      updates[`private_console/audit_logs/${logId}`] = audit;
+      updates[`private_console/sync_queue/${qId}`] = { ...audit, tx };
+    });
+
+    try {
+      await commitMultiPath(updates);
+      E.showToast(`已完成補扣：${code} -${E.roundQty(needQty - rem)}`, 'success');
+      openOrderDetailModal(schedId);
+    } catch (err) {
+      E.showToast('補扣失敗：' + err.message, 'error');
+    }
+  }
+
   function openOrderDetailModal(schedId, autoExpandKey = '') {
     const targetSc = S.schedules && S.schedules[schedId];
     if (!targetSc) return E.showToast('找不到此筆排程資料', 'error');
@@ -3398,6 +3536,12 @@ function findInboundInfoForLot(itemCode, lotNo) {
       const rem = E.roundQty(Math.max(0, qty - shipped));
       const pct = qty > 0 ? Math.min(100, Math.round((shipped / qty) * 100)) : 0;
       const toWh = getScheduleDeliveredToWhQty(sc.schedId);
+      const linkedOutQty = E.roundQty(
+        Object.values(S.transactions || {})
+          .filter(tx => tx && tx.status === 'ACTIVE' && tx.txType === 'OUTBOUND' && tx.schedId === sc.schedId)
+          .reduce((acc, tx) => acc + (Number(tx.goodQty) || 0), 0)
+      );
+      const unDeductedQty = E.roundQty(Math.max(0, qty - linkedOutQty));
       const rows = pack.rows || [];
       const modeTag = sc.manualOverride ? '手動鎖定' : (info.light === 'CLOSED' ? '歷史紀錄' : '全域跨單 FIFO');
 
@@ -3501,9 +3645,10 @@ function findInboundInfoForLot(itemCode, lotNo) {
               <span class="muted" style="font-size:0.82rem; margin-left:6px;">出貨日:${E.escapeHtml(sc.dueDate || '待排期')}</span>
               ${formatItemSpecHtml(it || { drawingNo: sc.drawingNo, partNo: sc.partNo })}
             </div>
-            <div style="display:flex; gap:6px; align-items:center;">
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
               ${info.light === 'RED' ? `<span class="badge badge-red">🔴 ${E.escapeHtml(info.label)}</span>` : (lightBadgeMap[info.light] || '')}
               ${S.auth.isAuthorized && info.light !== 'CLOSED' ? `<button type="button" class="btn btn-outline btn-sm" data-od-issue="${E.escapeHtml(sc.schedId)}">${sc.issueFlag ? '✅ 解除異常' : '⚠️ 有問題'}</button>` : ''}
+              ${S.auth.isAuthorized && info.light === 'CLOSED' && unDeductedQty > 0.0001 && tot > 0.0001 && sc.source !== 'HIST_MANUAL' ? `<button type="button" class="btn btn-danger btn-sm" data-od-deduct="${E.escapeHtml(sc.schedId)}" data-od-deduct-qty="${unDeductedQty}">🚚 補扣庫存(${unDeductedQty})</button>` : ''}
             </div>
           </div>
 
@@ -3562,7 +3707,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
     wrap.querySelector('#od-close').addEventListener('click', close);
     wrap.addEventListener('click', e => { if (e.target === wrap) close(); });
 
-    // 點擊成品/料號列展開或收合零組件與進貨資料
     wrap.querySelectorAll('[data-exp-toggle]').forEach(tr => {
       tr.addEventListener('click', () => {
         const key = tr.dataset.expToggle;
@@ -3575,7 +3719,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
       });
     });
 
-    // 展開區塊內的「修改零組件／進貨資料」
     wrap.querySelectorAll('[data-edit-comp-sid]').forEach(btn => {
       btn.addEventListener('click', e => {
         e.stopPropagation();
@@ -3584,7 +3727,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
       });
     });
 
-    // 點擊零組件批號旁的 🔍 直接跳到「批號追溯」分頁查詢
     wrap.querySelectorAll('[data-trace-lot]').forEach(btn => {
       btn.addEventListener('click', e => {
         e.stopPropagation();
@@ -3608,6 +3750,12 @@ function findInboundInfoForLot(itemCode, lotNo) {
       btn.addEventListener('click', async () => {
         close();
         await handleReportOrResolveIssue(btn.dataset.odIssue);
+      });
+    });
+    wrap.querySelectorAll('[data-od-deduct]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        close();
+        await handleBackfillDeductClosedSchedule(btn.dataset.odDeduct, Number(btn.dataset.odDeductQty) || 0);
       });
     });
   }
@@ -4599,7 +4747,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
       'private_console/sync_flags/mirrorDirty': true
     };
 
-    // 若作廢出貨單使排程重新變成待出貨，同步清除非手動鎖定的舊快照與結案註記，避免殘留過期批號
     if (orig.txType === 'OUTBOUND' && orig.schedId && S.schedules && S.schedules[orig.schedId]) {
       const sc = S.schedules[orig.schedId];
       const nextShip = E.roundQty(Math.max(0, (Number(sc.shippedQty) || 0) - (Number(orig.goodQty) || 0)));
@@ -4649,8 +4796,8 @@ function findInboundInfoForLot(itemCode, lotNo) {
     } catch (err) { E.showToast('作廢失敗：' + err.message, 'error'); }
   }
 
-  /* ==================== [階段 3-2 結束，請接著貼 3-3] ==================== */
-                     /* ==================== 6. 製程 BOM 積木編輯器與卡片管理列 ==================== */
+  /* ==================== [V5 第 2/3 段結束，請接著貼第 3/3 段] ==================== */
+  /* ==================== 6. 製程 BOM 積木編輯器與卡片管理列 ==================== */
   function createEmptyBomDraft(itemCode = '') {
     const existing = itemCode && S.boms && S.boms[itemCode];
     if (existing && Array.isArray(existing.steps) && existing.steps.length > 0) {
@@ -4950,7 +5097,7 @@ function findInboundInfoForLot(itemCode, lotNo) {
     CState.bomObserver.observe(viewer, { childList: true });
   }
 
-  /* ==================== 7. 主控台管理（排程 / 料號主檔 / 白名單 / 履歷） ==================== */
+  /* ==================== 7. 主控台管理（排程 / 歷史舊單建檔 / 料號主檔 / 白名單 / 履歷） ==================== */
   function renderAdminPanel() {
     const mount = document.getElementById('console-admin-mount');
     if (!mount) return;
@@ -4982,7 +5129,7 @@ function findInboundInfoForLot(itemCode, lotNo) {
     });
 
     const box = mount.querySelector('#admin-sub-body');
-   if (CState.adminSubTab === 'schedules') renderAdminSchedules(box);
+    if (CState.adminSubTab === 'schedules') renderAdminSchedules(box);
     else if (CState.adminSubTab === 'history') renderAdminHistory(box);
     else if (CState.adminSubTab === 'items') renderAdminItems(box);
     else if (CState.adminSubTab === 'whitelist') renderAdminWhitelist(box);
@@ -5306,7 +5453,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
             }
           }
         } else if (st === 'OPEN' && (oldStatusU === 'CLOSED' || oldStatusU === 'AUTO_CLOSED')) {
-          // 從已結案手動重開為 OPEN：標記 reopenedAt 防自動誤關，並清除非手動鎖定之舊快照
           nextRec.reopenedAt = ts;
           nextRec.reopenedReason = '主控台手動重開';
           delete nextRec.closeType;
@@ -5336,7 +5482,363 @@ function findInboundInfoForLot(itemCode, lotNo) {
     });
   }
 
-  /* ---------- 7.2 主控台：料號主檔（含即時相似搜尋、建檔重複預警、改號同步快照） ---------- */
+  /* ---------- 7.2 主控台：歷史舊出貨資料手動 KEY 單與修正（不動現有庫存） ---------- */
+  function renderAdminHistoryTable() {
+    const listTbody = document.getElementById('ah-list-tbody');
+    if (!listTbody) return;
+    const kw = (CState.histSearchKw || '').trim();
+    const mode = CState.histFilterMode || 'ALL_CLOSED';
+    const list = Object.values(S.schedules || {})
+      .filter(sc => {
+        if (!sc) return false;
+        const isClosed = sc.status === 'CLOSED' || sc.status === 'AUTO_CLOSED';
+        if (!isClosed) return false;
+        if (mode === 'HIST' && sc.source !== 'HIST_MANUAL' && sc.snapshotSource !== 'MANUAL_HIST') return false;
+        if (kw) {
+          const mbTxt = (sc.materialBreakdown || []).map(r => `${r.itemCode} ${r.lotNo} ${(r.components || []).map(c => `${c.itemCode} ${c.lotNo} ${c.sourceNote || ''}`).join(' ')}`).join(' ');
+          const hay = `${sc.schedId} ${getOrderNo(sc)} ${sc.poLine || ''} ${sc.invoiceNo || ''} ${sc.itemCode} ${sc.dueDate || ''} ${sc.note || ''} ${mbTxt}`;
+          if (!matchMultiKeywords(hay, kw)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => String(b.dueDate || '0000').localeCompare(String(a.dueDate || '0000')) || (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
+
+    if (list.length === 0) {
+      listTbody.innerHTML = `<tr><td colspan="6" class="empty-state">目前查無符合條件的歷史已出貨紀錄。</td></tr>`;
+      return;
+    }
+
+    listTbody.innerHTML = list.slice(0, 120).map(sc => {
+      const mb = Array.isArray(sc.materialBreakdown) ? sc.materialBreakdown : [];
+      const lotSummary = mb.length ? mb.map(r => r.lotNo).join('、') : '--';
+      const compCount = mb.reduce((acc, r) => acc + (Array.isArray(r.components) ? r.components.length : 0), 0);
+      return `
+        <tr>
+          <td><strong>${E.escapeHtml(sc.dueDate || '--')}</strong></td>
+          <td><strong>${E.escapeHtml(getOrderNo(sc))}${sc.poLine ? '#' + E.escapeHtml(sc.poLine) : ''}</strong>${sc.invoiceNo ? `<div><span class="badge badge-blue">${E.escapeHtml(sc.invoiceNo)}</span></div>` : ''}</td>
+          <td><strong>${E.escapeHtml(sc.itemCode)}</strong><div class="muted" style="font-size:0.78rem;">批號：${E.escapeHtml(lotSummary)}</div></td>
+          <td class="num"><strong>${E.roundQty(Number(sc.qty) || 0)}</strong></td>
+          <td>${compCount > 0 ? `<span class="badge badge-green">已鎖定 ${compCount} 件</span>` : `<span class="muted">點擊檢視可自動追溯／補填</span>`}</td>
+          <td style="white-space:nowrap;">
+            <button type="button" class="btn btn-outline btn-sm" data-ah-view="${E.escapeHtml(sc.schedId)}">🔍 檢視／改零組件</button>
+            <button type="button" class="btn btn-outline btn-sm" data-ah-edit="${E.escapeHtml(sc.schedId)}">✏️ 載入修改</button>
+            ${sc.source === 'HIST_MANUAL' ? `<button type="button" class="btn btn-danger btn-sm" data-ah-del="${E.escapeHtml(sc.schedId)}">🗑️</button>` : ''}
+          </td>
+        </tr>`;
+    }).join('');
+
+    const box = document.getElementById('admin-sub-body');
+    listTbody.querySelectorAll('[data-ah-view]').forEach(b => b.addEventListener('click', () => openOrderDetailModal(b.dataset.ahView)));
+    listTbody.querySelectorAll('[data-ah-edit]').forEach(b => b.addEventListener('click', () => {
+      CState.histEditSchedId = b.dataset.ahEdit;
+      if (box) {
+        renderAdminHistory(box);
+        box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }));
+    listTbody.querySelectorAll('[data-ah-del]').forEach(b => b.addEventListener('click', async () => {
+      const sid = b.dataset.ahDel;
+      if (!confirm(`確定刪除手動補登的舊出貨紀錄「${sid}」？`)) return;
+      const ts = serverNow(), logId = genId('LOGH'), qId = genId('QH');
+      const audit = { logId, action: 'HIST_DELETE', refTxId: sid, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: sid, reason: '刪除手動補登之歷史舊出貨紀錄', serverTime: ts };
+      await commitMultiPath({
+        [`public_view/schedules/${sid}`]: null,
+        [`private_console/audit_logs/${logId}`]: audit,
+        [`private_console/sync_queue/${qId}`]: audit,
+        'private_console/sync_flags/mirrorDirty': true
+      });
+      if (CState.histEditSchedId === sid) CState.histEditSchedId = null;
+      E.showToast('已刪除該筆補登舊單', 'success');
+      if (box) renderAdminHistory(box);
+    }));
+  }
+
+  function renderAdminHistory(box) {
+    const editSid = CState.histEditSchedId || '';
+    const editSc = editSid ? (S.schedules && S.schedules[editSid]) : null;
+    const editMb = editSc && Array.isArray(editSc.materialBreakdown) ? editSc.materialBreakdown : [];
+    const firstRow = editMb[0] || null;
+    const extraRows = editMb.length > 1 ? editMb.slice(1) : [];
+
+    const itemOpts = buildItemOptionsHtml(null, editSc ? editSc.itemCode : '', 'DUAL');
+    const compItemOpts = buildItemOptionsHtml(null, '', 'DUAL');
+
+    box.innerHTML = `
+      <div class="card" style="margin-bottom:14px; border:${editSc ? '2px solid #f59e0b' : '1px solid var(--border)'};">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <h4 style="margin:0;">${editSc ? `✏️ 修改舊出貨紀錄：${E.escapeHtml(getOrderNo(editSc))} (${E.escapeHtml(editSc.itemCode)})` : '📜 手動 KEY 歷史舊出貨資料（含成品批號與零組件進貨來源）'}</h4>
+          ${editSc ? `<button type="button" class="btn btn-outline btn-sm" id="ah-cancel-edit">取消修改・改回新增</button>` : ''}
+        </div>
+        <div class="ok-callout" style="margin-bottom:10px;">
+          🛡️ 這裡建立或修改的舊出貨紀錄會直接標記為 <strong>✅ 已出貨（鎖定保護）</strong>，<strong>絕對不會扣除目前的即時庫存</strong>，也不會被每日 OPOR 同步覆蓋。
+        </div>
+        ${extraRows.length > 0 ? `<div class="yellow-callout">提醒：此單原本有多筆出貨批號，本表單載入第 1 筆（其餘 ${extraRows.length} 筆將自動保留）；若要逐筆修改所有批號，建議點下方「🔍 檢視／改零組件」。</div>` : ''}
+
+        <form id="form-admin-history">
+          <div class="form-row-4">
+            <div><label>PO 訂單號碼 *</label><input type="text" id="ah-po" class="input" value="${E.escapeHtml(editSc ? getOrderNo(editSc) : '')}" placeholder="如：4540151234" required /></div>
+            <div><label>PO LINE</label><input type="text" id="ah-line" class="input" value="${E.escapeHtml(editSc ? (editSc.poLine || '') : '1')}" placeholder="如：1" /></div>
+            <div><label>INVOICE（選填）</label><input type="text" id="ah-inv" class="input" value="${E.escapeHtml(editSc ? (editSc.invoiceNo || '') : '')}" placeholder="如：26-EX-088" /></div>
+            <div><label>出貨日期 *</label><input type="date" id="ah-due" class="input" value="${E.escapeHtml(editSc && /^\d{4}-\d{2}-\d{2}$/.test(editSc.dueDate || '') ? editSc.dueDate : localTodayStr(0))}" required /></div>
+          </div>
+
+          <div class="form-row-4">
+            <div><label>出貨成品型號 *</label><select id="ah-item" class="input" required>${itemOpts}</select></div>
+            <div><label>出貨數量 *</label><input type="number" id="ah-qty" class="input" min="0.0001" step="0.0001" value="${editSc ? E.roundQty(Number(editSc.qty) || 1) : 1}" required /></div>
+            <div><label>成品批號（如 WK-251015）*</label><div id="ah-lot-slot"></div></div>
+            <div><label>成品產出／進貨日</label><input type="text" id="ah-indate" class="input" value="${E.escapeHtml(firstRow ? (firstRow.inDate || '') : '')}" placeholder="YYYY-MM-DD" /></div>
+          </div>
+
+          <div class="form-row-3">
+            <div><label>接單日期（選填）</label><input type="date" id="ah-odate" class="input" value="${E.escapeHtml(editSc ? (editSc.orderDate || '') : '')}" /></div>
+            <div><label>成品進貨來源／備註（選填）</label><input type="text" id="ah-self-src" class="input" value="${E.escapeHtml(firstRow ? (firstRow.sourceNote || '') : '')}" placeholder="如：現場組裝、廠商外購" /></div>
+            <div><label>訂單備註（選填）</label><input type="text" id="ah-note" class="input" value="${E.escapeHtml(editSc ? (editSc.note || '') : '')}" placeholder="選填" /></div>
+          </div>
+
+          <div class="order-lines-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <strong style="font-size:0.85rem;">🔩 成品的組成零組件與進貨資料（零組件 / 進貨批號 / 進貨日 / 來源或廠商 / 用量）</strong>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-ah-from-bom">🧩 依成品 BOM 帶入零組件</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-ah-add-comp">＋ 新增一列零組件</button>
+              </div>
+            </div>
+            <div id="ah-comps-wrap"></div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block">${editSc ? '💾 儲存舊出貨紀錄修改（不動即時庫存）' : '💾 建檔歷史舊出貨資料（不動即時庫存）'}</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="filter-bar" style="margin-bottom:10px;">
+          <input type="text" id="ah-search" class="input" value="${E.escapeHtml(CState.histSearchKw || '')}" placeholder="🔍 搜尋舊單 PO、INVOICE、型號、成品批號或零組件批號..." autocomplete="off" style="min-width:250px; flex:1 1 280px;" />
+          <div class="chip-group">
+            <button type="button" class="chip ${(CState.histFilterMode || 'ALL_CLOSED') === 'ALL_CLOSED' ? 'active' : ''}" data-hmode="ALL_CLOSED">✅ 全部已出貨紀錄</button>
+            <button type="button" class="chip ${CState.histFilterMode === 'HIST' ? 'active' : ''}" data-hmode="HIST">📜 僅看手動補登舊單</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>出貨日</th>
+                <th>PO#LINE / INVOICE</th>
+                <th>出貨成品（批號）</th>
+                <th class="num">出貨數</th>
+                <th>零組件明細</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="ah-list-tbody"></tbody>
+          </table>
+        </div>
+      </div>`;
+
+    const itemSel = box.querySelector('#ah-item');
+    const qtyInp = box.querySelector('#ah-qty');
+    const inDateInp = box.querySelector('#ah-indate');
+    const selfSrcInp = box.querySelector('#ah-self-src');
+    const compsWrap = box.querySelector('#ah-comps-wrap');
+
+    const lotCombo = mountSearchCombo(box.querySelector('#ah-lot-slot'), {
+      allowCustom: true, required: true,
+      value: firstRow ? (firstRow.lotNo || '') : '',
+      placeholder: '選擇批號或直接手打舊批號',
+      options: getSmartLotOptions(itemSel.value, 'WH', true),
+      onChange: (val) => {
+        const info = findInboundInfoForLot(itemSel.value, val);
+        if (info) {
+          if (!inDateInp.value && info.inDate && info.inDate !== '--') inDateInp.value = info.inDate;
+          if (!selfSrcInp.value && info.sourceText) selfSrcInp.value = `${info.typeLabel}｜${info.sourceText}`;
+        }
+      }
+    });
+    itemSel.addEventListener('change', () => lotCombo.setOptions(getSmartLotOptions(itemSel.value, 'WH', true)));
+
+    const appendHistCompRow = (c = null) => {
+      const rowEl = document.createElement('div');
+      rowEl.className = 'comp-edit-row';
+      rowEl.innerHTML = `
+        <select class="input ahc-item">${compItemOpts}</select>
+        <div class="ahc-lot-slot"></div>
+        <input type="text" class="input ahc-date" value="${E.escapeHtml((c && c.inDate) || '')}" placeholder="進貨日" />
+        <input type="text" class="input ahc-src" value="${E.escapeHtml((c && c.sourceNote) || '')}" placeholder="進貨廠商／來源" />
+        <input type="number" class="input ahc-qty" min="0.0001" step="0.0001" value="${c ? c.qty : 1}" placeholder="用量" />
+        <button type="button" class="btn btn-danger btn-sm ahc-del">✕</button>`;
+
+      const cSel = rowEl.querySelector('.ahc-item');
+      const cDate = rowEl.querySelector('.ahc-date');
+      const cSrc = rowEl.querySelector('.ahc-src');
+      if (c && c.itemCode && selectHasValue(cSel, c.itemCode)) cSel.value = c.itemCode;
+
+      const cLotCombo = mountSearchCombo(rowEl.querySelector('.ahc-lot-slot'), {
+        allowCustom: true, value: (c && c.lotNo) || '', placeholder: '選批號或手打',
+        options: getSmartLotOptions(cSel.value, 'WH', true),
+        onChange: (val) => {
+          const info = findInboundInfoForLot(cSel.value, val);
+          if (info) {
+            if (info.inDate && info.inDate !== '--') cDate.value = info.inDate;
+            if (info.sourceText) cSrc.value = `${info.typeLabel}｜${info.sourceText}`;
+          }
+        }
+      });
+
+      cSel.addEventListener('change', () => cLotCombo.setOptions(getSmartLotOptions(cSel.value, 'WH', true)));
+      rowEl.querySelector('.ahc-del').addEventListener('click', () => rowEl.remove());
+      compsWrap.appendChild(rowEl);
+      scanAndEnhanceAllControls(rowEl);
+    };
+
+    if (firstRow && Array.isArray(firstRow.components) && firstRow.components.length) {
+      firstRow.components.forEach(appendHistCompRow);
+    }
+
+    box.querySelector('#btn-ah-add-comp').addEventListener('click', () => appendHistCompRow(null));
+    box.querySelector('#btn-ah-from-bom').addEventListener('click', () => {
+      const code = itemSel.value;
+      const bom = S.boms && S.boms[code];
+      if (!bom || !Array.isArray(bom.steps) || !bom.steps.length) {
+        return E.showToast(`型號 ${code} 尚未建立製程 BOM，請手動按「＋ 新增一列零組件」`, 'error');
+      }
+      const qBase = E.roundQty(parseNumOrExpr(qtyInp.value, 1));
+      const map = {};
+      bom.steps.forEach(st => {
+        (st.inputs || []).forEach(inp => {
+          if (inp.itemCode && Number(inp.qtyPerUnit) > 0) {
+            map[inp.itemCode] = E.roundQty((map[inp.itemCode] || 0) + E.roundQty(qBase * Number(inp.qtyPerUnit)));
+          }
+        });
+      });
+      const keys = Object.keys(map);
+      if (!keys.length) return E.showToast('此 BOM 無下階原料', 'error');
+      compsWrap.innerHTML = '';
+      keys.forEach(k => appendHistCompRow({ itemCode: k, lotNo: '', inDate: '', sourceNote: '', qty: map[k] }));
+      E.showToast(`已依 BOM 帶出 ${keys.length} 項零組件`, 'success');
+    });
+
+    const cancelEditBtn = box.querySelector('#ah-cancel-edit');
+    if (cancelEditBtn) {
+      cancelEditBtn.addEventListener('click', () => {
+        CState.histEditSchedId = null;
+        renderAdminHistory(box);
+      });
+    }
+
+    box.querySelector('#form-admin-history').addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!resolveAllCalcInputs(box)) return;
+      const po = box.querySelector('#ah-po').value.trim();
+      const lineStr = box.querySelector('#ah-line').value.trim() || '1';
+      const inv = box.querySelector('#ah-inv').value.trim();
+      const due = box.querySelector('#ah-due').value || localTodayStr(0);
+      const code = itemSel.value;
+      const qty = E.roundQty(parseNumOrExpr(qtyInp.value, 0));
+      const lotNo = lotCombo.getValue();
+      if (!po || !code || qty <= 0 || !lotNo) {
+        return E.showToast('請完整填寫 PO、成品型號、數量與成品批號', 'error');
+      }
+
+      const compList = [];
+      for (const rEl of compsWrap.querySelectorAll('.comp-edit-row')) {
+        const cCode = rEl.querySelector('.ahc-item').value;
+        const cLotInp = rEl.querySelector('.ahc-lot-slot .wms-combo-input');
+        const cLot = cLotInp ? cLotInp.value.trim() : '';
+        const cDate = rEl.querySelector('.ahc-date').value.trim() || '--';
+        const cSrc = rEl.querySelector('.ahc-src').value.trim();
+        const cQty = E.roundQty(parseNumOrExpr(rEl.querySelector('.ahc-qty').value, 0));
+        if (cCode && cQty > 0) {
+          compList.push({ itemCode: cCode, lotNo: cLot || '未填批號', inDate: cDate, sourceNote: cSrc, qty: cQty });
+        }
+      }
+
+      const mainRow = {
+        itemCode: code,
+        lotNo,
+        inDate: inDateInp.value.trim() || due,
+        qty,
+        role: 'FG_STOCK',
+        sourceNote: selfSrcInp.value.trim(),
+        components: compList
+      };
+
+      const ts = serverNow();
+      let sid = editSid;
+      if (!sid) {
+        const base = `HIST-${sanitizeFirebaseKey(po)}-L${sanitizeFirebaseKey(lineStr)}${inv ? '-' + sanitizeFirebaseKey(inv) : ''}`;
+        sid = base; let dup = 2;
+        while (S.schedules && S.schedules[sid]) sid = `${base}-${dup++}`;
+      }
+
+      const it = S.items[code] || {};
+      const rec = {
+        ...(editSc || {}),
+        schedId: sid,
+        orderNo: po,
+        poNumber: po,
+        poLine: lineStr,
+        lineNo: Number(lineStr) || 1,
+        invoiceNo: inv,
+        orderDate: box.querySelector('#ah-odate').value || '',
+        poQty: (editSc && editSc.poQty) || qty,
+        drawingNo: it.drawingNo || (editSc && editSc.drawingNo) || '',
+        partNo: it.partNo || (editSc && editSc.partNo) || '',
+        itemCode: code,
+        qty,
+        shippedQty: qty,
+        preCloseShippedQty: qty,
+        dueDate: due,
+        priority: (editSc && editSc.priority) || 50,
+        status: 'CLOSED',
+        closeType: 'MANUAL_ADMIN',
+        closedAt: (editSc && editSc.closedAt) || ts,
+        closedReason: (editSc && editSc.closedReason) || '主控台補登歷史舊出貨',
+        manualOverride: true,
+        materialBreakdown: [mainRow, ...extraRows],
+        snapshotAt: ts,
+        snapshotSource: 'MANUAL_HIST',
+        note: box.querySelector('#ah-note').value.trim(),
+        source: (editSc && editSc.source) || 'HIST_MANUAL',
+        updatedAt: ts
+      };
+
+      const logId = genId('LOGH'), qId = genId('QH');
+      const audit = {
+        logId, action: editSc ? 'HIST_EDIT' : 'HIST_CREATE', refTxId: sid,
+        operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: po,
+        reason: `${editSc ? '修改' : '補登'}歷史舊出貨 ${po}#${lineStr} ${code}×${qty}（含 ${compList.length} 件零組件，不動庫存）`,
+        serverTime: ts
+      };
+
+      try {
+        await commitMultiPath({
+          [`public_view/schedules/${sid}`]: rec,
+          [`private_console/audit_logs/${logId}`]: audit,
+          [`private_console/sync_queue/${qId}`]: audit,
+          'private_console/sync_flags/mirrorDirty': true
+        });
+        CState.histEditSchedId = null;
+        E.showToast(`已儲存歷史舊單：${po}（${code} × ${qty}）`, 'success');
+        renderAdminHistory(box);
+      } catch (err) { E.showToast('儲存失敗：' + err.message, 'error'); }
+    });
+
+    const searchInp = box.querySelector('#ah-search');
+    searchInp.addEventListener('input', () => { CState.histSearchKw = searchInp.value; renderAdminHistoryTable(); });
+    box.querySelectorAll('[data-hmode]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        CState.histFilterMode = btn.dataset.hmode;
+        box.querySelectorAll('[data-hmode]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderAdminHistoryTable();
+      });
+    });
+
+    scanAndEnhanceAllControls(box);
+    renderAdminHistoryTable();
+  }
+
+  /* ---------- 7.3 主控台：料號主檔（含即時相似搜尋、重複預警、改號同步零組件快照） ---------- */
   function renderAdminItems(box) {
     box.innerHTML = `
       <div class="card" style="margin-bottom:14px;">
@@ -5622,7 +6124,7 @@ function findInboundInfoForLot(itemCode, lotNo) {
   async function openRenameItemModal(oldCode) {
     const it = S.items && S.items[oldCode];
     if (!it) return;
-    const newRaw = prompt(`將型號「${oldCode}」全面改名為新代碼（將同步更新 BOM、排程、用料快照與流水帳關聯）：`, oldCode);
+    const newRaw = prompt(`將型號「${oldCode}」全面改名為新代碼（將同步更新 BOM、排程、用料與零組件快照、流水帳）：`, oldCode);
     if (!newRaw) return;
     const newCode = sanitizeFirebaseKey(newRaw);
     if (!newCode || newCode === oldCode) return;
@@ -5653,11 +6155,25 @@ function findInboundInfoForLot(itemCode, lotNo) {
     Object.entries(S.schedules || {}).forEach(([sid, sc]) => {
       if (!sc) return;
       if (sc.itemCode === oldCode) updates[`public_view/schedules/${sid}/itemCode`] = newCode;
-      // 同步更新歷史／手動鎖定用料快照中的舊料號
-      if (Array.isArray(sc.materialBreakdown) && sc.materialBreakdown.some(r => r && r.itemCode === oldCode)) {
-        updates[`public_view/schedules/${sid}/materialBreakdown`] = sc.materialBreakdown.map(r =>
-          (r && r.itemCode === oldCode) ? { ...r, itemCode: newCode } : r
-        );
+      if (Array.isArray(sc.materialBreakdown)) {
+        let mbChanged = false;
+        const nextMb = sc.materialBreakdown.map(r => {
+          if (!r) return r;
+          let rowChanged = r.itemCode === oldCode;
+          let nextComps = r.components;
+          if (Array.isArray(r.components) && r.components.some(c => c && c.itemCode === oldCode)) {
+            rowChanged = true;
+            nextComps = r.components.map(c => (c && c.itemCode === oldCode) ? { ...c, itemCode: newCode } : c);
+          }
+          if (rowChanged) {
+            mbChanged = true;
+            const copy = { ...r, itemCode: r.itemCode === oldCode ? newCode : r.itemCode };
+            if (nextComps !== undefined) copy.components = nextComps;
+            return copy;
+          }
+          return r;
+        });
+        if (mbChanged) updates[`public_view/schedules/${sid}/materialBreakdown`] = nextMb;
       }
     });
 
@@ -5678,7 +6194,7 @@ function findInboundInfoForLot(itemCode, lotNo) {
 
     try {
       await commitMultiPath(updates);
-      E.showToast(`已完成全面改號（含歷史用料快照）：${oldCode} ➔ ${newCode}`, 'success');
+      E.showToast(`已完成全面改號（含零組件追溯快照）：${oldCode} ➔ ${newCode}`, 'success');
     } catch (err) { E.showToast('改號失敗：' + err.message, 'error'); }
   }
 
@@ -5701,7 +6217,7 @@ function findInboundInfoForLot(itemCode, lotNo) {
     } catch (err) { E.showToast('操作失敗：' + err.message, 'error'); }
   }
 
-  /* ---------- 7.3 主控台：白名單權限管理 ---------- */
+  /* ---------- 7.4 主控台：白名單權限管理 ---------- */
   function renderAdminWhitelist(box) {
     const list = Object.entries(CState.whitelist || {}).map(([k, v]) => ({ key: k, ...(v || {}) }));
     box.innerHTML = `
@@ -5778,359 +6294,8 @@ function findInboundInfoForLot(itemCode, lotNo) {
       });
     });
   }
-/* ---------- 7.35 主控台：歷史舊出貨資料手動 KEY 單與修正（不動現有庫存） ---------- */
-  function renderAdminHistory(box) {
-    const editSid = CState.histEditSchedId || '';
-    const editSc = editSid ? (S.schedules && S.schedules[editSid]) : null;
-    const editMb = editSc && Array.isArray(editSc.materialBreakdown) ? editSc.materialBreakdown : [];
-    const firstRow = editMb[0] || null;
-    const extraRows = editMb.length > 1 ? editMb.slice(1) : [];
 
-    const itemOpts = buildItemOptionsHtml(null, editSc ? editSc.itemCode : '', 'DUAL');
-    const compItemOpts = buildItemOptionsHtml(null, '', 'DUAL');
-
-    box.innerHTML = `
-      <div class="card" style="margin-bottom:14px; border:${editSc ? '2px solid #f59e0b' : '1px solid var(--border)'};">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-          <h4 style="margin:0;">${editSc ? `✏️ 修改舊出貨紀錄：${E.escapeHtml(getOrderNo(editSc))} (${E.escapeHtml(editSc.itemCode)})` : '📜 手動 KEY 歷史舊出貨資料（含成品批號與零組件進貨來源）'}</h4>
-          ${editSc ? `<button type="button" class="btn btn-outline btn-sm" id="ah-cancel-edit">取消修改・改回新增</button>` : ''}
-        </div>
-        <div class="ok-callout" style="margin-bottom:10px;">
-          🛡️ 這裡建立或修改的舊出貨紀錄會直接標記為 <strong>✅ 已出貨（鎖定保護）</strong>，<strong>絕對不會扣除目前的即時庫存</strong>，也不會被每日 OPOR 同步覆蓋。
-        </div>
-        ${extraRows.length > 0 ? `<div class="yellow-callout">提醒：此單原本有多筆出貨批號，本表單載入第 1 筆（其餘 ${extraRows.length} 筆將自動保留）；若要逐筆修改所有批號，建議點下方「🔍 檢視／改零組件」。</div>` : ''}
-
-        <form id="form-admin-history">
-          <div class="form-row-4">
-            <div><label>PO 訂單號碼 *</label><input type="text" id="ah-po" class="input" value="${E.escapeHtml(editSc ? getOrderNo(editSc) : '')}" placeholder="如：4540151234" required /></div>
-            <div><label>PO LINE</label><input type="text" id="ah-line" class="input" value="${E.escapeHtml(editSc ? (editSc.poLine || '') : '1')}" placeholder="如：1" /></div>
-            <div><label>INVOICE（選填）</label><input type="text" id="ah-inv" class="input" value="${E.escapeHtml(editSc ? (editSc.invoiceNo || '') : '')}" placeholder="如：26-EX-088" /></div>
-            <div><label>出貨日期 *</label><input type="date" id="ah-due" class="input" value="${E.escapeHtml(editSc && /^\d{4}-\d{2}-\d{2}$/.test(editSc.dueDate || '') ? editSc.dueDate : localTodayStr(0))}" required /></div>
-          </div>
-
-          <div class="form-row-4">
-            <div><label>出貨成品型號 *</label><select id="ah-item" class="input" required>${itemOpts}</select></div>
-            <div><label>出貨數量 *</label><input type="number" id="ah-qty" class="input" min="0.0001" step="0.0001" value="${editSc ? E.roundQty(Number(editSc.qty) || 1) : 1}" required /></div>
-            <div><label>成品批號（如 WK-251015）*</label><div id="ah-lot-slot"></div></div>
-            <div><label>成品產出／進貨日</label><input type="text" id="ah-indate" class="input" value="${E.escapeHtml(firstRow ? (firstRow.inDate || '') : '')}" placeholder="YYYY-MM-DD" /></div>
-          </div>
-
-          <div class="form-row-3">
-            <div><label>接單日期（選填）</label><input type="date" id="ah-odate" class="input" value="${E.escapeHtml(editSc ? (editSc.orderDate || '') : '')}" /></div>
-            <div><label>成品進貨來源／備註（選填）</label><input type="text" id="ah-self-src" class="input" value="${E.escapeHtml(firstRow ? (firstRow.sourceNote || '') : '')}" placeholder="如：現場組裝、廠商外購" /></div>
-            <div><label>訂單備註（選填）</label><input type="text" id="ah-note" class="input" value="${E.escapeHtml(editSc ? (editSc.note || '') : '')}" placeholder="選填" /></div>
-          </div>
-
-          <div class="order-lines-box">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-              <strong style="font-size:0.85rem;">🔩 成品的組成零組件與進貨資料（零組件 / 進貨批號 / 進貨日 / 來源或廠商 / 用量）</strong>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-outline btn-sm" id="btn-ah-from-bom">🧩 依成品 BOM 帶入零組件</button>
-                <button type="button" class="btn btn-outline btn-sm" id="btn-ah-add-comp">＋ 新增一列零組件</button>
-              </div>
-            </div>
-            <div id="ah-comps-wrap"></div>
-          </div>
-
-          <button type="submit" class="btn btn-primary btn-block">${editSc ? '💾 儲存舊出貨紀錄修改（不動即時庫存）' : '💾 建檔歷史舊出貨資料（不動即時庫存）'}</button>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="filter-bar" style="margin-bottom:10px;">
-          <input type="text" id="ah-search" class="input" value="${E.escapeHtml(CState.histSearchKw || '')}" placeholder="🔍 搜尋舊單 PO、INVOICE、型號、成品批號或零組件批號..." autocomplete="off" style="min-width:250px; flex:1 1 280px;" />
-          <div class="chip-group">
-            <button type="button" class="chip ${(CState.histFilterMode || 'ALL_CLOSED') === 'ALL_CLOSED' ? 'active' : ''}" data-hmode="ALL_CLOSED">✅ 全部已出貨紀錄</button>
-            <button type="button" class="chip ${CState.histFilterMode === 'HIST' ? 'active' : ''}" data-hmode="HIST">📜 僅看手動補登舊單</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>出貨日</th>
-                <th>PO#LINE / INVOICE</th>
-                <th>出貨成品（批號）</th>
-                <th class="num">出貨數</th>
-                <th>零組件明細</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody id="ah-list-tbody"></tbody>
-          </table>
-        </div>
-      </div>`;
-
-    const itemSel = box.querySelector('#ah-item');
-    const qtyInp = box.querySelector('#ah-qty');
-    const inDateInp = box.querySelector('#ah-indate');
-    const selfSrcInp = box.querySelector('#ah-self-src');
-    const compsWrap = box.querySelector('#ah-comps-wrap');
-
-    const lotCombo = mountSearchCombo(box.querySelector('#ah-lot-slot'), {
-      allowCustom: true, required: true,
-      value: firstRow ? (firstRow.lotNo || '') : '',
-      placeholder: '選擇批號或直接手打舊批號',
-      options: getSmartLotOptions(itemSel.value, 'WH', true),
-      onChange: (val) => {
-        const info = findInboundInfoForLot(itemSel.value, val);
-        if (info) {
-          if (!inDateInp.value && info.inDate && info.inDate !== '--') inDateInp.value = info.inDate;
-          if (!selfSrcInp.value && info.sourceText) selfSrcInp.value = `${info.typeLabel}｜${info.sourceText}`;
-        }
-      }
-    });
-    itemSel.addEventListener('change', () => lotCombo.setOptions(getSmartLotOptions(itemSel.value, 'WH', true)));
-
-    const appendHistCompRow = (c = null) => {
-      const rowEl = document.createElement('div');
-      rowEl.className = 'comp-edit-row';
-      rowEl.innerHTML = `
-        <select class="input ahc-item">${compItemOpts}</select>
-        <div class="ahc-lot-slot"></div>
-        <input type="text" class="input ahc-date" value="${E.escapeHtml((c && c.inDate) || '')}" placeholder="進貨日" />
-        <input type="text" class="input ahc-src" value="${E.escapeHtml((c && c.sourceNote) || '')}" placeholder="進貨廠商／來源" />
-        <input type="number" class="input ahc-qty" min="0.0001" step="0.0001" value="${c ? c.qty : 1}" placeholder="用量" />
-        <button type="button" class="btn btn-danger btn-sm ahc-del">✕</button>`;
-
-      const cSel = rowEl.querySelector('.ahc-item');
-      const cDate = rowEl.querySelector('.ahc-date');
-      const cSrc = rowEl.querySelector('.ahc-src');
-      if (c && c.itemCode && selectHasValue(cSel, c.itemCode)) cSel.value = c.itemCode;
-
-      const cLotCombo = mountSearchCombo(rowEl.querySelector('.ahc-lot-slot'), {
-        allowCustom: true, value: (c && c.lotNo) || '', placeholder: '選批號或手打',
-        options: getSmartLotOptions(cSel.value, 'WH', true),
-        onChange: (val) => {
-          const info = findInboundInfoForLot(cSel.value, val);
-          if (info) {
-            if (info.inDate && info.inDate !== '--') cDate.value = info.inDate;
-            if (info.sourceText) cSrc.value = `${info.typeLabel}｜${info.sourceText}`;
-          }
-        }
-      });
-
-      cSel.addEventListener('change', () => cLotCombo.setOptions(getSmartLotOptions(cSel.value, 'WH', true)));
-      rowEl.querySelector('.ahc-del').addEventListener('click', () => rowEl.remove());
-      compsWrap.appendChild(rowEl);
-      scanAndEnhanceAllControls(rowEl);
-    };
-
-    if (firstRow && Array.isArray(firstRow.components) && firstRow.components.length) {
-      firstRow.components.forEach(appendHistCompRow);
-    }
-
-    box.querySelector('#btn-ah-add-comp').addEventListener('click', () => appendHistCompRow(null));
-    box.querySelector('#btn-ah-from-bom').addEventListener('click', () => {
-      const code = itemSel.value;
-      const bom = S.boms && S.boms[code];
-      if (!bom || !Array.isArray(bom.steps) || !bom.steps.length) {
-        return E.showToast(`型號 ${code} 尚未建立製程 BOM，請手動按「＋ 新增一列零組件」`, 'error');
-      }
-      const qBase = E.roundQty(parseNumOrExpr(qtyInp.value, 1));
-      const map = {};
-      bom.steps.forEach(st => {
-        (st.inputs || []).forEach(inp => {
-          if (inp.itemCode && Number(inp.qtyPerUnit) > 0) {
-            map[inp.itemCode] = E.roundQty((map[inp.itemCode] || 0) + E.roundQty(qBase * Number(inp.qtyPerUnit)));
-          }
-        });
-      });
-      const keys = Object.keys(map);
-      if (!keys.length) return E.showToast('此 BOM 無下階原料', 'error');
-      compsWrap.innerHTML = '';
-      keys.forEach(k => appendHistCompRow({ itemCode: k, lotNo: '', inDate: '', sourceNote: '', qty: map[k] }));
-      E.showToast(`已依 BOM 帶出 ${keys.length} 項零組件`, 'success');
-    });
-
-    const cancelEditBtn = box.querySelector('#ah-cancel-edit');
-    if (cancelEditBtn) {
-      cancelEditBtn.addEventListener('click', () => {
-        CState.histEditSchedId = null;
-        renderAdminHistory(box);
-      });
-    }
-
-    box.querySelector('#form-admin-history').addEventListener('submit', async e => {
-      e.preventDefault();
-      if (!resolveAllCalcInputs(box)) return;
-      const po = box.querySelector('#ah-po').value.trim();
-      const lineStr = box.querySelector('#ah-line').value.trim() || '1';
-      const inv = box.querySelector('#ah-inv').value.trim();
-      const due = box.querySelector('#ah-due').value || localTodayStr(0);
-      const code = itemSel.value;
-      const qty = E.roundQty(parseNumOrExpr(qtyInp.value, 0));
-      const lotNo = lotCombo.getValue();
-      if (!po || !code || qty <= 0 || !lotNo) {
-        return E.showToast('請完整填寫 PO、成品型號、數量與成品批號', 'error');
-      }
-
-      const compList = [];
-      for (const rEl of compsWrap.querySelectorAll('.comp-edit-row')) {
-        const cCode = rEl.querySelector('.ahc-item').value;
-        const cLotInp = rEl.querySelector('.ahc-lot-slot .wms-combo-input');
-        const cLot = cLotInp ? cLotInp.value.trim() : '';
-        const cDate = rEl.querySelector('.ahc-date').value.trim() || '--';
-        const cSrc = rEl.querySelector('.ahc-src').value.trim();
-        const cQty = E.roundQty(parseNumOrExpr(rEl.querySelector('.ahc-qty').value, 0));
-        if (cCode && cQty > 0) {
-          compList.push({ itemCode: cCode, lotNo: cLot || '未填批號', inDate: cDate, sourceNote: cSrc, qty: cQty });
-        }
-      }
-
-      const mainRow = {
-        itemCode: code,
-        lotNo,
-        inDate: inDateInp.value.trim() || due,
-        qty,
-        role: 'FG_STOCK',
-        sourceNote: selfSrcInp.value.trim(),
-        components: compList
-      };
-
-      const ts = serverNow();
-      let sid = editSid;
-      if (!sid) {
-        const base = `HIST-${sanitizeFirebaseKey(po)}-L${sanitizeFirebaseKey(lineStr)}${inv ? '-' + sanitizeFirebaseKey(inv) : ''}`;
-        sid = base; let dup = 2;
-        while (S.schedules && S.schedules[sid]) sid = `${base}-${dup++}`;
-      }
-
-      const it = S.items[code] || {};
-      const rec = {
-        ...(editSc || {}),
-        schedId: sid,
-        orderNo: po,
-        poNumber: po,
-        poLine: lineStr,
-        lineNo: Number(lineStr) || 1,
-        invoiceNo: inv,
-        orderDate: box.querySelector('#ah-odate').value || '',
-        poQty: (editSc && editSc.poQty) || qty,
-        drawingNo: it.drawingNo || (editSc && editSc.drawingNo) || '',
-        partNo: it.partNo || (editSc && editSc.partNo) || '',
-        itemCode: code,
-        qty,
-        shippedQty: qty,
-        preCloseShippedQty: qty,
-        dueDate: due,
-        priority: (editSc && editSc.priority) || 50,
-        status: 'CLOSED',
-        closeType: 'MANUAL_ADMIN',
-        closedAt: (editSc && editSc.closedAt) || ts,
-        closedReason: (editSc && editSc.closedReason) || '主控台補登歷史舊出貨',
-        manualOverride: true,
-        materialBreakdown: [mainRow, ...extraRows],
-        snapshotAt: ts,
-        snapshotSource: 'MANUAL_HIST',
-        note: box.querySelector('#ah-note').value.trim(),
-        source: (editSc && editSc.source) || 'HIST_MANUAL',
-        updatedAt: ts
-      };
-
-      const logId = genId('LOGH'), qId = genId('QH');
-      const audit = {
-        logId, action: editSc ? 'HIST_EDIT' : 'HIST_CREATE', refTxId: sid,
-        operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: po,
-        reason: `${editSc ? '修改' : '補登'}歷史舊出貨 ${po}#${lineStr} ${code}×${qty}（含 ${compList.length} 件零組件，不動庫存）`,
-        serverTime: ts
-      };
-
-      try {
-        await commitMultiPath({
-          [`public_view/schedules/${sid}`]: rec,
-          [`private_console/audit_logs/${logId}`]: audit,
-          [`private_console/sync_queue/${qId}`]: audit,
-          'private_console/sync_flags/mirrorDirty': true
-        });
-        CState.histEditSchedId = null;
-        E.showToast(`已儲存歷史舊單：${po}（${code} × ${qty}）`, 'success');
-        renderAdminHistory(box);
-      } catch (err) { E.showToast('儲存失敗：' + err.message, 'error'); }
-    });
-
-    const listTbody = box.querySelector('#ah-list-tbody');
-    const searchInp = box.querySelector('#ah-search');
-
-    const renderHistList = () => {
-      const kw = (CState.histSearchKw || '').trim();
-      const mode = CState.histFilterMode || 'ALL_CLOSED';
-      const list = Object.values(S.schedules || {})
-        .filter(sc => {
-          if (!sc) return false;
-          const isClosed = sc.status === 'CLOSED' || sc.status === 'AUTO_CLOSED';
-          if (!isClosed) return false;
-          if (mode === 'HIST' && sc.source !== 'HIST_MANUAL' && sc.snapshotSource !== 'MANUAL_HIST') return false;
-          if (kw) {
-            const mbTxt = (sc.materialBreakdown || []).map(r => `${r.itemCode} ${r.lotNo} ${(r.components || []).map(c => `${c.itemCode} ${c.lotNo} ${c.sourceNote || ''}`).join(' ')}`).join(' ');
-            const hay = `${sc.schedId} ${getOrderNo(sc)} ${sc.poLine || ''} ${sc.invoiceNo || ''} ${sc.itemCode} ${sc.dueDate || ''} ${sc.note || ''} ${mbTxt}`;
-            if (!matchMultiKeywords(hay, kw)) return false;
-          }
-          return true;
-        })
-        .sort((a, b) => String(b.dueDate || '0000').localeCompare(String(a.dueDate || '0000')) || (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-
-      if (list.length === 0) {
-        listTbody.innerHTML = `<tr><td colspan="6" class="empty-state">目前查無符合條件的歷史已出貨紀錄。</td></tr>`;
-        return;
-      }
-
-      listTbody.innerHTML = list.slice(0, 120).map(sc => {
-        const mb = Array.isArray(sc.materialBreakdown) ? sc.materialBreakdown : [];
-        const lotSummary = mb.length ? mb.map(r => r.lotNo).join('、') : '--';
-        const compCount = mb.reduce((acc, r) => acc + (Array.isArray(r.components) ? r.components.length : 0), 0);
-        return `
-          <tr>
-            <td><strong>${E.escapeHtml(sc.dueDate || '--')}</strong></td>
-            <td><strong>${E.escapeHtml(getOrderNo(sc))}${sc.poLine ? '#' + E.escapeHtml(sc.poLine) : ''}</strong>${sc.invoiceNo ? `<div><span class="badge badge-blue">${E.escapeHtml(sc.invoiceNo)}</span></div>` : ''}</td>
-            <td><strong>${E.escapeHtml(sc.itemCode)}</strong><div class="muted" style="font-size:0.78rem;">批號：${E.escapeHtml(lotSummary)}</div></td>
-            <td class="num"><strong>${E.roundQty(Number(sc.qty) || 0)}</strong></td>
-            <td>${compCount > 0 ? `<span class="badge badge-green">已鎖定 ${compCount} 件</span>` : `<span class="muted">點擊檢視可自動追溯／補填</span>`}</td>
-            <td style="white-space:nowrap;">
-              <button type="button" class="btn btn-outline btn-sm" data-ah-view="${E.escapeHtml(sc.schedId)}">🔍 檢視／改零組件</button>
-              <button type="button" class="btn btn-outline btn-sm" data-ah-edit="${E.escapeHtml(sc.schedId)}">✏️ 載入修改</button>
-              ${sc.source === 'HIST_MANUAL' ? `<button type="button" class="btn btn-danger btn-sm" data-ah-del="${E.escapeHtml(sc.schedId)}">🗑️</button>` : ''}
-            </td>
-          </tr>`;
-      }).join('');
-
-      listTbody.querySelectorAll('[data-ah-view]').forEach(b => b.addEventListener('click', () => openOrderDetailModal(b.dataset.ahView)));
-      listTbody.querySelectorAll('[data-ah-edit]').forEach(b => b.addEventListener('click', () => {
-        CState.histEditSchedId = b.dataset.ahEdit;
-        renderAdminHistory(box);
-        box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }));
-      listTbody.querySelectorAll('[data-ah-del]').forEach(b => b.addEventListener('click', async () => {
-        const sid = b.dataset.ahDel;
-        if (!confirm(`確定刪除手動補登的舊出貨紀錄「${sid}」？`)) return;
-        const ts = serverNow(), logId = genId('LOGH'), qId = genId('QH');
-        const audit = { logId, action: 'HIST_DELETE', refTxId: sid, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: sid, reason: '刪除手動補登之歷史舊出貨紀錄', serverTime: ts };
-        await commitMultiPath({
-          [`public_view/schedules/${sid}`]: null,
-          [`private_console/audit_logs/${logId}`]: audit,
-          [`private_console/sync_queue/${qId}`]: audit,
-          'private_console/sync_flags/mirrorDirty': true
-        });
-        if (CState.histEditSchedId === sid) CState.histEditSchedId = null;
-        E.showToast('已刪除該筆補登舊單', 'success');
-        renderAdminHistory(box);
-      }));
-    };
-
-    searchInp.addEventListener('input', () => { CState.histSearchKw = searchInp.value; renderHistList(); });
-    box.querySelectorAll('[data-hmode]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        CState.histFilterMode = btn.dataset.hmode;
-        box.querySelectorAll('[data-hmode]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        renderHistList();
-      });
-    });
-
-    scanAndEnhanceAllControls(box);
-    renderHistList();
-  }
-  /* ---------- 7.4 主控台：操作履歷 ---------- */
+  /* ---------- 7.5 主控台：操作履歷 ---------- */
   function renderAdminAudit(box) {
     const logs = Object.values(CState.auditLogs || {})
       .filter(Boolean)
@@ -6379,6 +6544,7 @@ function findInboundInfoForLot(itemCode, lotNo) {
     else if (S.ui.activeTab === 'ledger') renderLedgerRows();
     else if (S.ui.activeTab === 'admin') {
       if (CState.adminSubTab === 'schedules') renderAdminSchedulesTable();
+      else if (CState.adminSubTab === 'history') renderAdminHistoryTable();
       else if (CState.adminSubTab === 'items') renderAdminItemsTable();
     }
 
@@ -6407,7 +6573,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
     initAuthBindings();
     attachPublicSyncWatcher();
 
-    // 攔截所有上方與底部導覽列點擊，確保切分頁即時渲染（含手機底部「📅 月曆」）
     document.addEventListener('click', e => {
       const btn = e.target.closest('.nav-tab[data-tab], .mnav-btn[data-tab]');
       if (!btn) return;
@@ -6419,7 +6584,6 @@ function findInboundInfoForLot(itemCode, lotNo) {
       }
     });
 
-    // 每 5 分鐘刷新一次健康燈逾時判斷
     setInterval(renderSyncHealthBadges, 300000);
 
     onDataUpdated();
