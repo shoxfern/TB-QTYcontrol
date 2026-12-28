@@ -2273,6 +2273,7 @@ window.AppConsole = (function () {
     const tbody = document.getElementById('inv-tbody');
     if (!tbody || isMutatingInvTable) return;
     isMutatingInvTable = true;
+    if (CState.invObserver) CState.invObserver.disconnect();
     try {
       tbody.querySelectorAll('tr.smart-empty-row').forEach(el => el.remove());
 
@@ -2314,6 +2315,7 @@ window.AppConsole = (function () {
       }
     } finally {
       isMutatingInvTable = false;
+      if (CState.invObserver && tbody) CState.invObserver.observe(tbody, { childList: true });
     }
   }
 
@@ -3773,6 +3775,7 @@ window.AppConsole = (function () {
     if (!lotKw || outEl.querySelector('.empty-state')) return;
 
     isMutatingTrace = true;
+    if (CState.traceObserver && outEl) CState.traceObserver.observe(outEl, { childList: true });
     try {
       outEl.querySelectorAll('.wms-trace-order-card').forEach(el => el.remove());
 
@@ -3859,6 +3862,7 @@ window.AppConsole = (function () {
       outEl.appendChild(card);
     } finally {
       isMutatingTrace = false;
+      if (CState.traceObserver && outEl) CState.traceObserver.observe(outEl, { childList: true });
     }
   }
 
