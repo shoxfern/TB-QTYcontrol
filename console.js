@@ -3504,7 +3504,227 @@ window.AppConsole = (function () {
       E.showToast('補扣失敗：' + err.message, 'error');
     }
   }
+async function handleDeductComponentsStock(schedId, rowIdx) {
+    if (!S.auth.isAuthorized) return E.showToast('請先登入主控台', 'error');
+    const sc = S.schedules && S.schedules[schedId];
+    if (!sc || !Array.isArray(sc.materialBreakdown) || !sc.materialBreakdown[rowIdx]) {
+      return E.showToast('找不到此筆零組件資料', 'error');
+    }
 
+    const baseRows = sc.materialBreakdown.map(r => ({
+      ...r,
+      components: Array.isArray(r.components) ? r.components.map(c => ({ ...c })) : undefined
+    }));
+    const targetRow = baseRows[rowIdx];
+    const comps = Array.isArray(targetRow.components) ? targetRow.components : [];
+    const pendingIdx = [];
+    comps.forEach((c, i) => {
+      if (c && c.itemCode && Number(c.qty) > 0.0001 && !c.deductedTxId) pendingIdx.push(i);
+    });
+
+    if (pendingIdx.length === 0) {
+      return E.showToast('這批零組件皆已完成庫存扣帳，無需重複扣除', 'info');
+    }
+
+    const plan = [];
+    const transfersNeeded = [];
+    pendingIdx.forEach(i => {
+      const c = comps[i];
+      const code = String(c.itemCode).trim();
+      const lot = String(c.lotNo || 'UNASSIGNED').trim() || 'UNASSIGNED';
+      const qty = E.roundQty(Number(c.qty) || 0);
+      const flAvail = E.roundQty((S.computed.lots && S.computed.lots[`${code}||${lot}`]) || 0);
+      const whAvail = E.roundQty((S.computed.whLots && S.computed.whLots[`${code}||${lot}`]) || 0);
+
+      let fromWh = 0;
+      if (flAvail < qty - 0.0001 && whAvail > 0.0001) {
+        fromWh = E.roundQty(Math.min(whAvail, qty - Math.max(0, flAvail)));
+      }
+      const afterFl = E.roundQty(flAvail + fromWh - qty);
+      const afterWh = E.roundQty(whAvail - fromWh);
+      plan.push({ idx: i, code, lot, qty, flAvail, whAvail, fromWh, afterFl, afterWh });
+      if (fromWh > 0.0001) transfersNeeded.push({ code, lot, qty: fromWh });
+    });
+
+    const summaryLines = plan.map(p => {
+      const locInfo = p.fromWh > 0
+        ? `庫房 ${p.whAvail}➔${p.afterWh}、現場 ${p.flAvail}➔${p.afterFl}`
+        : `現場 ${p.flAvail}➔${p.afterFl}`;
+      return `• ${p.code}（批號 ${p.lot}）：-${p.qty}（${locInfo}）`;
+    }).join('\n');
+
+    const ok = confirm(
+      `確定將「${targetRow.itemCode}（批號 ${targetRow.lotNo}）」以下 ${plan.length} 件零組件從即時庫存扣除，並寫入批號追溯？\n\n` +
+      `${summaryLines}\n\n` +
+      `（註：只會扣除上述零組件庫存並連結追溯，不會重複增加 ${targetRow.itemCode} 成品數；日後可於流水帳作廢還原）`
+    );
+    if (!ok) return;
+
+    const ts = serverNow();
+    const txDate = (/^\d{4}-\d{2}-\d{2}$/.test(targetRow.inDate || '') ? targetRow.inDate : localTodayStr(0));
+    const wkId = genId('WKC');
+    const updates = { 'private_console/sync_flags/mirrorDirty': true };
+
+    transfersNeeded.forEach((tr, tIdx) => {
+      const trId = `${genId('TR')}-${tIdx + 1}`;
+      const logTrId = genId('LOG');
+      const qTrId = genId('Q');
+      const trTx = {
+        txId: trId, txType: 'TRANSFER', transferDir: 'WH_TO_FLOOR', location: 'FLOOR',
+        status: 'ACTIVE', txDate, itemCode: tr.code, goodQty: tr.qty, scrapQty: 0, reworkQty: 0,
+        lotNo: tr.lot, consumedLots: [], schedId: sc.schedId, poNumber: getOrderNo(sc),
+        source: 'COMP_BACKFILL_TRANSFER', operatorAlias: S.auth.alias, createdAt: ts
+      };
+      const trAudit = {
+        logId: logTrId, action: 'TX_CREATE', refTxId: trId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
+        customerOrTarget: '庫房➔現場', reason: `補扣 ${targetRow.itemCode} 零組件自動調撥`, serverTime: ts
+      };
+      updates[`public_view/transactions/${trId}`] = trTx;
+      updates[`private_console/audit_logs/${logTrId}`] = trAudit;
+      updates[`private_console/sync_queue/${qTrId}`] = { ...trAudit, tx: trTx };
+    });
+
+    const wkTx = {
+      txId: wkId, txType: 'WORKLOG', location: 'FLOOR', status: 'ACTIVE',
+      txDate, itemCode: targetRow.itemCode, stepSeq: 1, stepName: '補扣零組件用料',
+      isFinalStep: false, goodQty: 0, scrapQty: 0, reworkQty: 0,
+      lotNo: targetRow.lotNo || 'UNASSIGNED',
+      consumedLots: plan.map(p => ({ itemCode: p.code, lotNo: p.lot, qty: p.qty })),
+      schedId: sc.schedId, poNumber: getOrderNo(sc), poLine: sc.poLine || '',
+      invoiceNo: sc.invoiceNo || '', source: 'COMP_BACKFILL_WORKLOG',
+      operatorAlias: S.auth.alias, createdAt: ts
+    };
+    const wkLogId = genId('LOG');
+    const wkQId = genId('Q');
+    const wkAudit = {
+      logId: wkLogId, action: 'TX_CREATE', refTxId: wkId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
+      customerOrTarget: `${targetRow.itemCode}(${targetRow.lotNo})`,
+      reason: `補扣 ${targetRow.itemCode} 零組件庫存（共 ${plan.length} 件）`, serverTime: ts
+    };
+
+    plan.forEach(p => { baseRows[rowIdx].components[p.idx].deductedTxId = wkId; });
+
+    updates[`public_view/transactions/${wkId}`] = wkTx;
+    updates[`public_view/schedules/${schedId}/materialBreakdown`] = baseRows;
+    updates[`private_console/audit_logs/${wkLogId}`] = wkAudit;
+    updates[`private_console/sync_queue/${wkQId}`] = { ...wkAudit, tx: wkTx };
+
+    try {
+      await commitMultiPath(updates);
+      E.showToast(`已完成 ${plan.length} 件零組件扣帳，即時庫存與批號追溯已同步更新`, 'success');
+      openOrderDetailModal(schedId, `${schedId}__${rowIdx}`);
+    } catch (err) {
+      E.showToast('零組件扣帳失敗：' + err.message, 'error');
+    }
+  }
+
+  let isMutatingTrace = false;
+
+  function enhanceTracePanelWithOrderHistory() {
+    const outEl = document.getElementById('trace-output');
+    const inpEl = document.getElementById('trace-lot-input');
+    if (!outEl || !inpEl || isMutatingTrace) return;
+    const lotKw = inpEl.value.trim();
+    if (!lotKw || outEl.querySelector('.empty-state')) return;
+
+    isMutatingTrace = true;
+    try {
+      outEl.querySelectorAll('.wms-trace-order-card').forEach(el => el.remove());
+
+      const lotLow = lotKw.toLowerCase();
+      const allocMap = computeGlobalOrderMaterialAllocations();
+      const hits = [];
+
+      Object.values(S.schedules || {}).forEach(sc => {
+        if (!sc) return;
+        const info = getScheduleLightInfo(sc, allocMap);
+        const isClosed = info.light === 'CLOSED';
+        const pack = getOrderMaterialPack(sc, allocMap);
+        (pack.rows || []).forEach(r => {
+          if (!r) return;
+          if (String(r.lotNo || '').trim().toLowerCase() === lotLow) {
+            const hasOut = Object.values(S.transactions || {}).some(tx =>
+              tx && tx.status === 'ACTIVE' && tx.txType === 'OUTBOUND' && tx.schedId === sc.schedId
+            );
+            hits.push({
+              sc, isClosed, mode: 'DIRECT',
+              usedItem: r.itemCode, parentItem: sc.itemCode, parentLot: r.lotNo,
+              qty: E.roundQty(Number(r.qty) || 0), deducted: hasOut
+            });
+          }
+          (Array.isArray(r.components) ? r.components : []).forEach(c => {
+            if (!c || String(c.lotNo || '').trim().toLowerCase() !== lotLow) return;
+            hits.push({
+              sc, isClosed, mode: 'COMPONENT',
+              usedItem: c.itemCode, parentItem: r.itemCode, parentLot: r.lotNo || '--',
+              qty: E.roundQty(Number(c.qty) || 0), deducted: Boolean(c.deductedTxId)
+            });
+          });
+        });
+      });
+
+      if (hits.length === 0) return;
+
+      const shippedQtySum = E.roundQty(hits.filter(h => h.isClosed).reduce((acc, h) => acc + h.qty, 0));
+      const openQtySum = E.roundQty(hits.filter(h => !h.isClosed).reduce((acc, h) => acc + h.qty, 0));
+
+      if (shippedQtySum > 0) {
+        const alertEl = document.createElement('div');
+        alertEl.className = 'warn-callout wms-trace-order-card';
+        alertEl.style.marginBottom = '10px';
+        alertEl.innerHTML = `🚨 <strong>訂單與零組件追溯發現已流出廠外</strong>：此批號已隨已結案訂單出貨 <strong>${shippedQtySum}</strong>${openQtySum > 0 ? `（另有 <strong>${openQtySum}</strong> 已預配至待出貨訂單）` : ''}，請查看下方流向清單。`;
+        outEl.insertBefore(alertEl, outEl.firstChild);
+      }
+
+      const card = document.createElement('div');
+      card.className = 'card wms-trace-order-card';
+      card.style.marginTop = '12px';
+      card.style.borderLeft = shippedQtySum > 0 ? '4px solid #dc2626' : '4px solid #2563eb';
+      card.innerHTML = `
+        <h4 style="margin:0 0 8px;">📦 關聯訂單與成品零組件流向（共 ${hits.length} 筆）</h4>
+        <div class="table-wrap">
+          <table class="data-table" style="font-size:0.84rem;">
+            <thead>
+              <tr><th>訂單狀態</th><th>出貨日</th><th>PO#LINE / INVOICE</th><th>流向說明</th><th class="num">用量</th><th>扣帳狀態</th><th></th></tr>
+            </thead>
+            <tbody>
+              ${hits.map(h => {
+                const lineTag = h.sc.poLine ? `#${h.sc.poLine}` : '';
+                const flowTxt = h.mode === 'COMPONENT'
+                  ? `<strong>${E.escapeHtml(h.usedItem)}</strong> ➔ 組成成品 <strong>${E.escapeHtml(h.parentItem)}</strong>（批號 <code>${E.escapeHtml(h.parentLot)}</code>）`
+                  : `直接出貨成品 <strong>${E.escapeHtml(h.usedItem)}</strong>`;
+                return `
+                  <tr>
+                    <td>${h.isClosed ? '<span class="badge badge-red">✅ 已出貨流出</span>' : '<span class="badge badge-yellow">📌 待出貨預配</span>'}</td>
+                    <td><strong>${E.escapeHtml(h.sc.dueDate || '待排期')}</strong></td>
+                    <td><strong>${E.escapeHtml(getOrderNo(h.sc) + lineTag)}</strong>${h.sc.invoiceNo ? ` <span class="badge badge-blue">${E.escapeHtml(h.sc.invoiceNo)}</span>` : ''}</td>
+                    <td>${flowTxt}</td>
+                    <td class="num"><strong>${h.qty}</strong></td>
+                    <td>${h.deducted ? '<span class="badge badge-green">已扣即時庫存</span>' : '<span class="badge badge-raw">尚未扣庫存</span>'}</td>
+                    <td><button type="button" class="btn btn-outline btn-sm" data-tr-open-sc="${E.escapeHtml(h.sc.schedId)}">🔍 開啟訂單</button></td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+
+      card.querySelectorAll('[data-tr-open-sc]').forEach(btn => {
+        btn.addEventListener('click', () => openOrderDetailModal(btn.dataset.trOpenSc));
+      });
+      outEl.appendChild(card);
+    } finally {
+      isMutatingTrace = false;
+    }
+  }
+
+  function startTraceObserver() {
+    const outEl = document.getElementById('trace-output');
+    if (!outEl || CState.traceObserver) return;
+    CState.traceObserver = new MutationObserver(() => {
+      if (!isMutatingTrace) enhanceTracePanelWithOrderHistory();
+    });
+    CState.traceObserver.observe(outEl, { childList: true });
+  }
   function openOrderDetailModal(schedId, autoExpandKey = '') {
     const targetSc = S.schedules && S.schedules[schedId];
     if (!targetSc) return E.showToast('找不到此筆排程資料', 'error');
@@ -3570,7 +3790,10 @@ window.AppConsole = (function () {
             const isOpen = autoExpandKey === expKey;
             const compRes = resolveComponentsForBreakdownRow(r);
             const hasCompCount = compRes.items.length;
-
+          const undeductedComps = (compRes.mode === 'MANUAL' && Array.isArray(r.components))
+              ? r.components.filter(c => c && c.itemCode && Number(c.qty) > 0.0001 && !c.deductedTxId)
+              : [];
+            const allCompsDeducted = compRes.mode === 'MANUAL' && Array.isArray(r.components) && r.components.length > 0 && undeductedComps.length === 0;
             const tag = isFg ? `<span class="badge badge-green" style="margin-left:4px;">成品現貨</span>`
               : (r.role === 'SEMI_STOCK' ? `<span class="badge badge-blue" style="margin-left:4px;">半成品現貨</span>`
               : (isShort ? `<span class="badge badge-red" style="margin-left:4px;">缺料待補</span>` : ''));
@@ -3626,7 +3849,11 @@ window.AppConsole = (function () {
                         <strong>🔩 ${E.escapeHtml(r.itemCode)}（批號 ${E.escapeHtml(r.lotNo || '--')}）零組件與進貨追溯</strong>
                         <span class="badge badge-blue" style="margin-left:4px;">${E.escapeHtml(compRes.modeLabel)}</span>
                       </div>
-                      ${S.auth.isAuthorized ? `<button type="button" class="btn btn-outline btn-sm" data-edit-comp-sid="${E.escapeHtml(sc.schedId)}" data-edit-comp-idx="${rIdx}">✏️ 修改零組件／進貨資料</button>` : ''}
+                      <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                        ${S.auth.isAuthorized && undeductedComps.length > 0 ? `<button type="button" class="btn btn-danger btn-sm" data-deduct-comp-sid="${E.escapeHtml(sc.schedId)}" data-deduct-comp-idx="${rIdx}">📉 補扣零組件庫存(${undeductedComps.length}件)</button>` : ''}
+                        ${allCompsDeducted ? `<span class="badge badge-green">✅ 零組件已扣庫存</span>` : ''}
+                        ${S.auth.isAuthorized ? `<button type="button" class="btn btn-outline btn-sm" data-edit-comp-sid="${E.escapeHtml(sc.schedId)}" data-edit-comp-idx="${rIdx}">✏️ 修改零組件／進貨資料</button>` : ''}
+                      </div>
                     </div>
                     <div class="comp-self-meta">${selfSrcLine}</div>
                     ${compSubHtml}
@@ -3719,11 +3946,11 @@ window.AppConsole = (function () {
       });
     });
 
-    wrap.querySelectorAll('[data-edit-comp-sid]').forEach(btn => {
-      btn.addEventListener('click', e => {
+    wrap.querySelectorAll('[data-deduct-comp-sid]').forEach(btn => {
+      btn.addEventListener('click', async e => {
         e.stopPropagation();
         close();
-        openEditRowComponentsModal(btn.dataset.editCompSid, Number(btn.dataset.editCompIdx));
+        await handleDeductComponentsStock(btn.dataset.deductCompSid, Number(btn.dataset.deductCompIdx));
       });
     });
 
@@ -6568,6 +6795,7 @@ window.AppConsole = (function () {
     bindNavScrollAutoCenter();
     initSmartInventorySearch();
     startReadinessObserver();
+    startTraceObserver();
     startGlobalDomEnhancer();
     startBomCardObserver();
     initAuthBindings();
