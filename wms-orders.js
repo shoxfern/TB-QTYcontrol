@@ -182,7 +182,17 @@
                   </div>
                 </div>
                 <div class="rd-card-top-right">
-                  <div class="rd-card-date">${E.escapeHtml(sc.dueDate || '待排期')}</div>
+                  ${(() => {
+                    const m = String(sc.dueDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+                    const diff = diffDaysFromToday(sc.dueDate);
+                    const tone = (info.light === 'ISSUE' || (diff !== null && diff <= 0))
+                      ? 'tone-urgent'
+                      : ((diff !== null && diff <= 7) ? 'tone-soon' : (m ? 'tone-normal' : 'tone-muted'));
+                    if (m) {
+                      return `<div class="rd-date-chip ${tone}"><span class="rd-date-yr">${m[1]}</span><span class="rd-date-md">${m[2]}<span class="rd-date-sep">/</span>${m[3]}</span></div>`;
+                    }
+                    return `<div class="rd-date-chip tone-muted"><span class="rd-date-md">${E.escapeHtml(sc.dueDate || '待排期')}</span></div>`;
+                  })()}
                   ${formatCountdownBadge(sc.dueDate, false, info.light === 'ISSUE')}
                 </div>
               </div>

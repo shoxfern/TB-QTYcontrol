@@ -449,11 +449,40 @@ window._WmsInternal = (function () {
         display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; flex: 1 1 auto;
       }
       .rd-card-top-right {
-        display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 0 auto; text-align: right;
+        display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex: 0 0 auto; text-align: right;
       }
-      .rd-card-date {
-        font-size: 1.12rem; font-weight: 800; color: #0f172a; line-height: 1.15;
-        letter-spacing: -0.01em; white-space: nowrap;
+      .rd-date-chip {
+        display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 4px 11px 5px; border-radius: 10px; min-width: 72px;
+        background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+        border: 1px solid #dbeafe; box-shadow: 0 1px 3px rgba(37, 99, 235, 0.06);
+        font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap;
+      }
+      .rd-date-chip.tone-urgent {
+        background: linear-gradient(180deg, #fff5f5 0%, #fef2f2 100%);
+        border-color: #fecaca; box-shadow: 0 1px 3px rgba(220, 38, 38, 0.07);
+      }
+      .rd-date-chip.tone-soon {
+        background: linear-gradient(180deg, #fffdf5 0%, #fffbeb 100%);
+        border-color: #fde68a; box-shadow: 0 1px 3px rgba(217, 119, 6, 0.07);
+      }
+      .rd-date-chip.tone-muted {
+        background: #f8fafc; border-color: #e2e8f0; box-shadow: none;
+      }
+      .rd-date-yr {
+        font-size: 0.66rem; font-weight: 600; color: #94a3b8;
+        letter-spacing: 0.06em; margin-bottom: 1px;
+      }
+      .rd-date-chip.tone-urgent .rd-date-yr { color: #f87171; }
+      .rd-date-chip.tone-soon .rd-date-yr { color: #d97706; opacity: 0.8; }
+      .rd-date-md {
+        font-size: 1.06rem; font-weight: 700; color: #1e40af; letter-spacing: 0.01em;
+      }
+      .rd-date-chip.tone-urgent .rd-date-md { color: #b91c1c; }
+      .rd-date-chip.tone-soon .rd-date-md { color: #b45309; }
+      .rd-date-chip.tone-muted .rd-date-md { color: #64748b; font-size: 0.84rem; }
+      .rd-date-sep {
+        font-weight: 500; opacity: 0.45; margin: 0 1px;
       }
       .rd-card-model {
         font-size: 1.2rem; font-weight: 800; color: #0f172a; line-height: 1.2;
@@ -508,7 +537,9 @@ window._WmsInternal = (function () {
       .readiness-card:hover .rd-card-arrow { transform: translateX(3px); color: #2563eb; }
 
       body.mode-mobile .readiness-card { padding: 10px 10px 9px; gap: 7px; border-radius: 12px; }
-      body.mode-mobile .rd-card-date { font-size: 0.9rem; }
+      body.mode-mobile .rd-date-chip { padding: 3px 8px 4px; min-width: 58px; border-radius: 8px; }
+      body.mode-mobile .rd-date-yr { font-size: 0.6rem; }
+      body.mode-mobile .rd-date-md { font-size: 0.88rem; }
       body.mode-mobile .rd-card-model { font-size: 0.98rem; }
       body.mode-mobile .rd-card-order { font-size: 0.72rem; }
       body.mode-mobile .rd-metric-box { padding: 5px 6px; }
