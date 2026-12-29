@@ -1437,6 +1437,69 @@ window.AppConsole = (function () {
   }
 
   /* ==================== 4. 主控台管理（高速快取健檢＋一鍵修復中心） ==================== */
+  function getTypoIgnoreList(it) {
+    if (!it || !it.typoIgnoreList) return [];
+    if (Array.isArray(it.typoIgnoreList)) return it.typoIgnoreList.filter(Boolean).map(String);
+    if (typeof it.typoIgnoreList === 'object') return Object.values(it.typoIgnoreList).filter(Boolean).map(String);
+    return [];
+  }
+
+  function isTypoPairIgnored(codeA, codeB) {
+    const itA = S.items && S.items[codeA];
+    const itB = S.items && S.items[codeB];
+    return getTypoIgnoreList(itA).includes(codeB) || getTypoIgnoreList(itB).includes(codeA);
+  }
+
+  async function handleToggleIgnoreTypoPair(codeA, codeB, ignore = true) {
+    const itA = S.items && S.items[codeA];
+    const itB = S.items && S.items[codeB];
+    if (!itA || !itB) return E.showToast('找不到型號', 'error');
+
+    const setA = new Set(getTypoIgnoreList(itA));
+    const setB = new Set(getTypoIgnoreList(itB));
+    if (ignore) {
+      setA.add(codeB);
+      setB.add(codeA);
+    } else {
+      setA.delete(codeB);
+      setB.delete(codeA);
+    }
+    const nextA = Array.from(setA);
+    const nextB = Array.from(setB);
+    const ts = serverNow(), logId = genId('LOGIG'), qId = genId('QIG');
+    const audit = {
+      logId,
+      action: ignore ? 'TYPO_IGNORE' : 'TYPO_UNIGNORE',
+      refTxId: `${codeA}|${codeB}`,
+      operatorEmail: S.auth.email,
+      operatorAlias: S.auth.alias,
+      customerOrTarget: `${codeA} / ${codeB}`,
+      reason: ignore ? `確認不同型號：${codeA} ≠ ${codeB}` : `恢復錯號提醒：${codeA} / ${codeB}`,
+      serverTime: ts
+    };
+    const updates = {
+      [`public_view/items/${codeA}/typoIgnoreList`]: nextA.length ? nextA : null,
+      [`public_view/items/${codeB}/typoIgnoreList`]: nextB.length ? nextB : null,
+      [`private_console/audit_logs/${logId}`]: audit,
+      [`private_console/sync_queue/${qId}`]: audit,
+      'private_console/sync_flags/mirrorDirty': true
+    };
+    try {
+      await commitMultiPath(updates);
+      if (S.items[codeA]) {
+        if (nextA.length) S.items[codeA].typoIgnoreList = nextA;
+        else delete S.items[codeA].typoIgnoreList;
+      }
+      if (S.items[codeB]) {
+        if (nextB.length) S.items[codeB].typoIgnoreList = nextB;
+        else delete S.items[codeB].typoIgnoreList;
+      }
+      invalidateIndexes();
+      E.showToast(ignore ? `已標記沒問題：${codeA} ≠ ${codeB}` : `已恢復提醒：${codeA} / ${codeB}`, 'success');
+      renderAdminPanel();
+    } catch (err) { E.showToast('操作失敗：' + err.message, 'error'); }
+  }
+
   function collectAccountHealthIssues() {
     ensureIndexes();
     if (Idx.healthCache && Idx.healthCacheVersion === Idx.version) return Idx.healthCache;
@@ -1523,6 +1586,7 @@ window.AppConsole = (function () {
     });
 
     const typoPairs = [];
+    const ignoredTypoPairs = [];
     bucketsByNum.forEach(group => {
       if (group.length < 2) return;
       group.sort();
@@ -1532,14 +1596,16 @@ window.AppConsole = (function () {
             const score = (c) => (S.boms && S.boms[c] ? 20 : 0) + (items[c] && items[c].whManagedByExcel ? 15 : 0) + (txCountByItem[c] || 0) + (schedCountByItem[c] || 0) * 3;
             const sA = score(group[i]), sB = score(group[j]);
             const [wrongCode, targetCode] = sA <= sB ? [group[i], group[j]] : [group[j], group[i]];
-            typoPairs.push({ wrongCode, targetCode, scoreWrong: Math.min(sA, sB), scoreTarget: Math.max(sA, sB) });
+            const pairObj = { wrongCode, targetCode, scoreWrong: Math.min(sA, sB), scoreTarget: Math.max(sA, sB) };
+            if (isTypoPairIgnored(group[i], group[j])) ignoredTypoPairs.push(pairObj);
+            else typoPairs.push(pairObj);
           }
         }
       }
     });
 
     const totalAlertCount = unreversedVoids.length + closedUndeducted.length + negLots.length + typoPairs.length;
-    const res = { unreversedVoids, closedUndeducted, negLots, typoPairs, pendingCompRows, totalAlertCount };
+    const res = { unreversedVoids, closedUndeducted, negLots, typoPairs, ignoredTypoPairs, pendingCompRows, totalAlertCount };
     Idx.healthCache = res;
     Idx.healthCacheVersion = Idx.version;
     return res;
@@ -1878,6 +1944,7 @@ window.AppConsole = (function () {
                     <td><strong style="color:#991b1b;">${E.escapeHtml(p.wrongCode)}</strong> <span class="muted">(關聯分:${p.scoreWrong})</span></td>
                     <td><strong style="color:#166534;">${E.escapeHtml(p.targetCode)}</strong> <span class="muted">(關聯分:${p.scoreTarget})</span></td>
                     <td style="white-space:nowrap;">
+                      <button type="button" class="btn btn-success btn-sm" data-hfix-typo-ok-a="${E.escapeHtml(p.wrongCode)}" data-hfix-typo-ok-b="${E.escapeHtml(p.targetCode)}" title="標記為不同型號，不再提醒">✅ 沒問題</button>
                       <button type="button" class="btn btn-primary btn-sm" data-hfix-merge-from="${E.escapeHtml(p.wrongCode)}" data-hfix-merge-to="${E.escapeHtml(p.targetCode)}">🔀 併入 ${E.escapeHtml(p.targetCode)}</button>
                       <button type="button" class="btn btn-outline btn-sm" data-hfix-merge-from="${E.escapeHtml(p.targetCode)}" data-hfix-merge-to="${E.escapeHtml(p.wrongCode)}">反向併入 ${E.escapeHtml(p.wrongCode)}</button>
                     </td>
@@ -1885,6 +1952,17 @@ window.AppConsole = (function () {
               </tbody>
             </table>
           </div>`}
+        ${(h.ignoredTypoPairs || []).length > 0 ? `
+          <details style="margin-top:10px; font-size:0.84rem;">
+            <summary class="muted" style="cursor:pointer;">已標記沒問題（${h.ignoredTypoPairs.length} 組）</summary>
+            <div style="margin-top:6px; display:flex; flex-direction:column; gap:6px;">
+              ${h.ignoredTypoPairs.map(p => `
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; background:#f8fafc; border:1px solid var(--border); border-radius:8px;">
+                  <span><strong>${E.escapeHtml(p.wrongCode)}</strong> ≠ <strong>${E.escapeHtml(p.targetCode)}</strong></span>
+                  <button type="button" class="btn btn-outline btn-sm" data-hfix-typo-restore-a="${E.escapeHtml(p.wrongCode)}" data-hfix-typo-restore-b="${E.escapeHtml(p.targetCode)}">↩️ 恢復提醒</button>
+                </div>`).join('')}
+            </div>
+          </details>` : ''}
       </div>
 
       <div class="card health-section-card ${h.negLots.length ? 'sev-warn' : 'sev-ok'}">
@@ -1945,6 +2023,12 @@ window.AppConsole = (function () {
       b.addEventListener('click', async () => {
         if (await handleMarkScheduleDeductExempt(b.dataset.hfixExempt, false)) renderAdminPanel();
       });
+    });
+    box.querySelectorAll('[data-hfix-typo-ok-a]').forEach(b => {
+      b.addEventListener('click', () => handleToggleIgnoreTypoPair(b.dataset.hfixTypoOkA, b.dataset.hfixTypoOkB, true));
+    });
+    box.querySelectorAll('[data-hfix-typo-restore-a]').forEach(b => {
+      b.addEventListener('click', () => handleToggleIgnoreTypoPair(b.dataset.hfixTypoRestoreA, b.dataset.hfixTypoRestoreB, false));
     });
     box.querySelectorAll('[data-hfix-merge-from]').forEach(b => {
       b.addEventListener('click', () => handleMergeTypoItem(b.dataset.hfixMergeFrom, b.dataset.hfixMergeTo));
