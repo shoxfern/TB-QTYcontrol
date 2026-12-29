@@ -2001,5 +2001,435 @@
           };
           const outAudit = {
             logId: outLogId, action: 'TX_CREATE', refTxId: outTxId,
-            operatorEmail: S.auth
-Refactoring legacy warehouse management localization strings
+            operatorEmail: S.auth.email, operatorAlias: '系統自動結案',
+            customerOrTarget: `PO:${getOrderNo(sc)}`,
+            reason: `自動結案同步扣除庫房批號（${l.lotNo}）`, serverTime: ts
+          };
+          updates[`public_view/transactions/${outTxId}`] = outTx;
+          updates[`private_console/audit_logs/${outLogId}`] = outAudit;
+          updates[`private_console/sync_queue/${outQId}`] = { ...outAudit, tx: outTx };
+        };
+
+        const snapRows = Array.isArray(sc.materialBreakdown) ? sc.materialBreakdown : [];
+        snapRows.filter(r => r && r.itemCode === sc.itemCode && r.lotNo).forEach(r => {
+          const hit = availManualLots.find(x => x.lotNo === r.lotNo);
+          if (hit) deductLotObj(hit, Number(r.qty) || needOut);
+        });
+        for (const l of availManualLots) {
+          if (needOut <= 0.0001) break;
+          deductLotObj(l, needOut);
+        }
+
+        closedNames.push(`${getOrderNo(sc)}(${sc.itemCode})`);
+      }
+    });
+
+    if (closedNames.length === 0) return;
+    CState.isCheckingAutoClose = true;
+    try {
+      const logId = genId('LOGAC'), qId = genId('QAC');
+      const logRec = {
+        logId, action: 'SCHED_AUTO_CLOSE', refTxId: `AUTO-${closedNames.length}`,
+        operatorEmail: S.auth.email, operatorAlias: '系統自動結案',
+        customerOrTarget: '', reason: `已交庫房且達出貨日自動收檔並扣帳：${closedNames.join('、')}`, serverTime: ts
+      };
+      updates[`private_console/audit_logs/${logId}`] = logRec;
+      updates[`private_console/sync_queue/${qId}`] = logRec;
+      updates['private_console/sync_flags/mirrorDirty'] = true;
+      await commitMultiPath(updates);
+      E.showToast(`✅ 自動結案 ${closedNames.length} 筆並扣帳`, 'success');
+    } catch {} finally {
+      CState.isCheckingAutoClose = false;
+    }
+  }
+
+  async function handleReportOrResolveIssue(schedId) {
+    if (!S.auth.isAuthorized) return E.showToast('請先登入', 'error');
+    const sc = S.schedules && S.schedules[schedId];
+    if (!sc) return;
+
+    const ts = serverNow(), logId = genId('LOGIS'), qId = genId('QIS');
+    if (sc.issueFlag) {
+      if (S.auth.role !== 'admin') return E.showToast('僅限管理員解除異常', 'error');
+      if (!confirm(`解除 ${getOrderNo(sc)} 異常？`)) return;
+      const logRec = { logId, action: 'SCHED_ISSUE_CLEAR', refTxId: schedId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: '', reason: '解除異常標記', serverTime: ts };
+      await commitMultiPath({
+        [`public_view/schedules/${schedId}/issueFlag`]: false,
+        [`public_view/schedules/${schedId}/issueReason`]: '',
+        [`public_view/schedules/${schedId}/status`]: 'OPEN',
+        [`private_console/audit_logs/${logId}`]: logRec,
+        [`private_console/sync_queue/${qId}`]: logRec,
+        'private_console/sync_flags/mirrorDirty': true
+      });
+      E.showToast('已解除異常', 'success');
+      return;
+    }
+
+    const reason = await openReasonModal({
+      title: `⚠️ 回報出貨異常：${getOrderNo(sc)} (${sc.itemCode})`,
+      message: '標記後不自動結案，月曆亮紅燈。',
+      placeholder: '輸入異常原因',
+      confirmText: '標記異常'
+    });
+    if (!reason) return;
+
+    const logRec = { logId, action: 'SCHED_ISSUE_REPORT', refTxId: schedId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: '', reason, serverTime: ts };
+    await commitMultiPath({
+      [`public_view/schedules/${schedId}/issueFlag`]: true,
+      [`public_view/schedules/${schedId}/issueReason`]: reason,
+      [`public_view/schedules/${schedId}/issueBy`]: S.auth.alias,
+      [`public_view/schedules/${schedId}/status`]: 'ISSUE',
+      [`private_console/audit_logs/${logId}`]: logRec,
+      [`private_console/sync_queue/${qId}`]: logRec,
+      'private_console/sync_flags/mirrorDirty': true
+    });
+    E.showToast('異常', 'error');
+  }
+
+  /* ==================== 8. 電腦 Excel 11 欄自動導入與範本下載 ==================== */
+  function downloadExcelTemplate() {
+    const d0 = localTodayStr(0), d7 = localTodayStr(7), d14 = localTodayStr(14);
+    const headers = ['型號', '料號', '圖號', '收到訂單日', 'PO NUMBER', 'PO LINE', '訂單總數', 'INVOICE', '出貨日', '出貨數量', '批號(選填)'];
+    const sampleRows = [
+      ['400-PAD', 'P-40001', 'DWG-400A', d0, 'PO-20261220', '1', 100, 'INV-261201', d7, 40, ''],
+      ['400-PAD', 'P-40001', 'DWG-400A', d0, 'PO-20261220', '1', 100, 'INV-261202', d14, 60, '']
+    ];
+    if (typeof XLSX !== 'undefined') {
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.aoa_to_sheet([headers, ...sampleRows]);
+      ws['!cols'] = [{ wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 13 }, { wch: 16 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 13 }, { wch: 10 }, { wch: 14 }];
+      XLSX.utils.book_append_sheet(wb, ws, '出貨匯入格式');
+      XLSX.writeFile(wb, '出貨導入範本.xlsx');
+      E.showToast('已下載「出貨導入範本.xlsx」', 'success');
+    } else {
+      const csv = '\uFEFF' + [headers, ...sampleRows].map(r => r.join(',')).join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      a.download = '出貨導入範本.csv';
+      a.click();
+    }
+  }
+
+  function parseExcelDateValue(v) {
+    if (v === null || v === undefined || v === '') return '';
+    if (v instanceof Date && !isNaN(v.getTime())) return formatLocalYmd(v);
+    if (typeof v === 'number' && v > 20000 && v < 80000) {
+      const utc = new Date(Math.round((v - 25569) * 86400 * 1000));
+      const pad = n => String(n).padStart(2, '0');
+      return `${utc.getUTCFullYear()}-${pad(utc.getUTCMonth() + 1)}-${pad(utc.getUTCDate())}`;
+    }
+    const s = String(v).trim().replace(/[./]/g, '-');
+    const mYmd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (mYmd) return `${mYmd[1]}-${mYmd[2].padStart(2, '0')}-${mYmd[3].padStart(2, '0')}`;
+    const mMdy = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})/);
+    if (mMdy) return `${mMdy[3]}-${mMdy[1].padStart(2, '0')}-${mMdy[2].padStart(2, '0')}`;
+    return '';
+  }
+
+  function mapExcelRowFields(rawRow) {
+    const normMap = {};
+    Object.keys(rawRow || {}).forEach(k => {
+      normMap[String(k).trim().toLowerCase().replace(/[\s_\-()（）'’]+/g, '')] = rawRow[k];
+    });
+    const pick = (keys) => {
+      for (const k of keys) {
+        if (normMap[k] !== undefined && normMap[k] !== null && String(normMap[k]).trim() !== '') return normMap[k];
+      }
+      return '';
+    };
+    const poQty = E.roundQty(parseNumOrExpr(pick(['訂單總數', 'poqty', 'orderqty', '總數']), 0));
+    const shipQty = E.roundQty(parseNumOrExpr(pick(['出貨數量', 'deliveryqty', '數量', '出貨數', '排程數量', 'qty', 'quantity']), 0));
+    return {
+      model: String(pick(['型號', 'component', '型號代碼', 'model', 'itemcode'])).trim(),
+      partNo: String(pick(['料號', 'itemnumber', 'partno', 'partnumber', 'pn'])).trim(),
+      drawingNo: String(pick(['圖號', 'dwg', 'drawingno', 'drawing'])).trim(),
+      orderDate: parseExcelDateValue(pick(['收到訂單日', 'podate', 'orderdate', '接單日'])),
+      poNumber: String(pick(['ponumber', 'pono', 'po', '訂單號碼', '訂單編號'])).trim(),
+      poLine: String(pick(['poline', 'line', 'lineno', '項次'])).trim(),
+      poQty: poQty || shipQty,
+      invoiceNo: String(pick(['invoice', 'invoiceno', 'inv', '發票'])).trim(),
+      shipDate: parseExcelDateValue(pick(['出貨日', 'planshipment', '預計出貨日', 'shipdate', 'duedate', '日期'])) || localTodayStr(0),
+      qty: shipQty || poQty,
+      lotNo: String(pick(['批號', '批號選填', '出貨批號', 'lot', 'lotno'])).trim(),
+      note: String(pick(['備註', '說明', 'note', 'remark'])).trim()
+    };
+  }
+
+  function openExcelImportModal(defaultMode = 'OUTBOUND') {
+    if (!S.auth.isAuthorized) return E.showToast('請先登入', 'error');
+    const isAdmin = S.auth.role === 'admin';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'wms-modal-backdrop';
+    wrap.innerHTML = `
+      <div class="wms-modal wide">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <h3 style="margin:0;">📥 匯入 Excel</h3>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-dl-excel-tpl">⬇️ 下載範本</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-imp-close-x">✕</button>
+          </div>
+        </div>
+        <div class="info-callout" style="margin-top:8px;">
+          欄位：<code>型號</code>、<code>料號</code>、<code>圖號</code>、<code>收到訂單日</code>、<code>PO NUMBER</code>、<code>PO LINE</code>、<code>訂單總數</code>、<code>INVOICE</code>、<code>出貨日</code>、<code>出貨數量</code>、<code>批號(選填)</code>。
+        </div>
+        <div class="form-row-2">
+          <div>
+            <label>導入用途</label>
+            <select id="imp-mode" class="input" data-no-search="1">
+              <option value="SCHEDULE" ${defaultMode === 'SCHEDULE' ? 'selected' : ''}>📅 匯入出貨排程</option>
+              <option value="OUTBOUND" ${defaultMode === 'OUTBOUND' ? 'selected' : ''}>🚚 正式出貨（扣帳）</option>
+            </select>
+          </div>
+          <div id="imp-loc-col" class="${defaultMode === 'OUTBOUND' ? '' : 'hidden'}">
+            <label>出貨扣帳庫別</label>
+            <select id="imp-loc" class="input" data-no-search="1">
+              <option value="WH">🏬 庫房帳</option>
+              <option value="FLOOR">🏭 現場帳</option>
+            </select>
+          </div>
+        </div>
+        <div class="excel-drop-zone" id="imp-drop-zone">
+          <div style="font-size:1.4rem;">📄</div>
+          <div style="font-weight:700; margin:4px 0;">選檔或拖曳 Excel</div>
+          <div class="muted" id="imp-file-name">未選檔</div>
+          <input type="file" id="imp-file-input" accept=".xlsx,.xls,.xlsm,.csv" style="display:none;" />
+        </div>
+        <div id="imp-preview-area"></div>
+        <div class="wms-modal-actions">
+          <button type="button" class="btn btn-outline" id="btn-imp-cancel">取消</button>
+          <button type="button" class="btn btn-success" id="btn-imp-commit" disabled>✅ 確認導入</button>
+        </div>
+      </div>`;
+
+    document.body.appendChild(wrap);
+    const modeSel = wrap.querySelector('#imp-mode'), locSel = wrap.querySelector('#imp-loc'), locCol = wrap.querySelector('#imp-loc-col');
+    const dropZone = wrap.querySelector('#imp-drop-zone'), fileInput = wrap.querySelector('#imp-file-input');
+    const fileNameEl = wrap.querySelector('#imp-file-name'), previewEl = wrap.querySelector('#imp-preview-area'), commitBtn = wrap.querySelector('#btn-imp-commit');
+    let parsedRecords = [];
+
+    const analyzeAndRenderPreview = () => {
+      if (!parsedRecords.length) { previewEl.innerHTML = ''; commitBtn.disabled = true; return; }
+      const mode = modeSel.value;
+      let validCount = 0;
+      const rowsHtml = parsedRecords.map((r, idx) => {
+        const matchedCode = findItemByCodeOrSpec(r.model, r.drawingNo, r.partNo);
+        const resolvedCode = matchedCode || sanitizeFirebaseKey(r.model || r.partNo || r.drawingNo);
+        r._resolvedCode = resolvedCode;
+        r._error = !resolvedCode ? '缺型號' : (r.qty <= 0 ? '數量<=0' : (!matchedCode && !isAdmin ? '無此型號' : ''));
+        if (!r._error) validCount++;
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><strong>${E.escapeHtml(resolvedCode || '--')}</strong></td>
+            <td>${E.escapeHtml(r.poNumber || '--')}${r.poLine ? '#' + E.escapeHtml(r.poLine) : ''}</td>
+            <td>${E.escapeHtml(r.invoiceNo || '--')}</td>
+            <td>${E.escapeHtml(r.orderDate || '--')}</td>
+            <td>${E.escapeHtml(r.shipDate)}</td>
+            <td class="num"><strong>${r.qty}</strong> / ${r.poQty}</td>
+            <td>${r._error ? `<span class="badge badge-red">${E.escapeHtml(r._error)}</span>` : `<span class="badge badge-green">OK</span>`}</td>
+          </tr>`;
+      }).join('');
+
+      previewEl.innerHTML = `
+        <div class="excel-preview-wrap">
+          <table class="data-table" style="font-size:0.78rem;">
+            <thead><tr><th>#</th><th>型號</th><th>PO#LINE</th><th>INVOICE</th><th>接單日</th><th>出貨日</th><th class="num">出貨/總數</th><th>狀態</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>`;
+      commitBtn.disabled = validCount === 0;
+      commitBtn.textContent = mode === 'OUTBOUND' ? `🚚 導入 ${validCount} 筆出貨` : `📅 導入 ${validCount} 筆排程`;
+    };
+
+    const handleFile = (file) => {
+      if (!file || typeof XLSX === 'undefined') return E.showToast('無法讀取 Excel', 'error');
+      fileNameEl.textContent = `已選取：${file.name}`;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array', cellDates: true });
+          const rawRows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+          parsedRecords = rawRows.map(mapExcelRowFields).filter(r => r.model || r.drawingNo || r.partNo || r.poNumber || r.qty > 0);
+          analyzeAndRenderPreview();
+        } catch (err) { E.showToast('解析失敗：' + err.message, 'error'); }
+      };
+      reader.readAsArrayBuffer(file);
+    };
+
+    modeSel.addEventListener('change', () => { locCol.classList.toggle('hidden', modeSel.value !== 'OUTBOUND'); analyzeAndRenderPreview(); });
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('dragover'); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
+    fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+    wrap.querySelector('#btn-dl-excel-tpl').addEventListener('click', downloadExcelTemplate);
+    const close = () => wrap.remove();
+    wrap.querySelector('#btn-imp-close-x').addEventListener('click', close);
+    wrap.querySelector('#btn-imp-cancel').addEventListener('click', close);
+
+    commitBtn.addEventListener('click', async () => {
+      const validRows = parsedRecords.filter(r => !r._error);
+      if (!validRows.length) return;
+      const mode = modeSel.value, loc = locSel.value, ts = serverNow(), updates = {};
+      let itemsTouched = false;
+
+      if (isAdmin) {
+        validRows.forEach(r => {
+          const c = r._resolvedCode;
+          if (!S.items[c] && !updates[`public_view/items/${c}`]) {
+            updates[`public_view/items/${c}`] = { code: c, name: r.model || c, type: 'FG', unit: '顆', drawingNo: r.drawingNo, partNo: r.partNo, whInitialQty: 0, initialQty: 0, safetyStock: 20, note: 'Excel導入建檔', archived: false, updatedAt: ts };
+            itemsTouched = true;
+          } else if (S.items[c]) {
+            if (r.drawingNo && !S.items[c].drawingNo) { updates[`public_view/items/${c}/drawingNo`] = r.drawingNo; itemsTouched = true; }
+            if (r.partNo && !S.items[c].partNo) { updates[`public_view/items/${c}/partNo`] = r.partNo; itemsTouched = true; }
+          }
+        });
+      }
+
+      if (mode === 'SCHEDULE') {
+        const reservedIds = new Set(Object.keys(S.schedules || {}));
+        validRows.forEach((r, idx) => {
+          const poKey = sanitizeFirebaseKey(r.poNumber || `PO-${r.shipDate.replace(/-/g, '')}`);
+          const lineKey = sanitizeFirebaseKey(r.poLine || String(idx + 1));
+          const invKey = sanitizeFirebaseKey(r.invoiceNo);
+          const existing = Object.values(S.schedules || {}).find(s =>
+            s && String(s.poNumber || s.orderNo || '') === (r.poNumber || poKey) &&
+            String(s.poLine || '') === (r.poLine || '') &&
+            (!r.invoiceNo || String(s.invoiceNo || '').toLowerCase() === r.invoiceNo.toLowerCase())
+          );
+          let sid = existing ? existing.schedId : (invKey ? `${poKey}-L${lineKey}-${invKey}` : `${poKey}-L${lineKey}`);
+          if (!existing) {
+            let dup = 2;
+            while (reservedIds.has(sid)) { sid = `${poKey}-L${lineKey}-${dup++}`; }
+            reservedIds.add(sid);
+          }
+          const prevShip = existing ? (Number(existing.shippedQty) || 0) : 0;
+          updates[`public_view/schedules/${sid}`] = {
+            ...(existing || {}),
+            schedId: sid, orderNo: r.poNumber || poKey, poNumber: r.poNumber || poKey, poLine: r.poLine || String(idx + 1),
+            lineNo: Number(r.poLine) || (idx + 1), orderDate: r.orderDate, poQty: r.poQty, invoiceNo: r.invoiceNo,
+            drawingNo: r.drawingNo || (S.items[r._resolvedCode] && S.items[r._resolvedCode].drawingNo) || '',
+            partNo: r.partNo || (S.items[r._resolvedCode] && S.items[r._resolvedCode].partNo) || '',
+            itemCode: r._resolvedCode, qty: r.qty, shippedQty: prevShip, dueDate: r.shipDate,
+            priority: existing ? (Number(existing.priority) || 1) : 1,
+            status: (existing && existing.issueFlag) ? 'ISSUE' : (prevShip >= r.qty ? 'CLOSED' : 'OPEN'),
+            note: r.note || (existing && existing.note) || '', updatedAt: ts
+          };
+        });
+        const logId = genId('LOGS'), qId = genId('QS');
+        const logRec = { logId, action: 'SCHED_IMPORT', refTxId: `EXCEL-${validRows.length}`, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: '', reason: `Excel導入 ${validRows.length} 筆排程`, serverTime: ts };
+        updates[`private_console/audit_logs/${logId}`] = logRec;
+        updates[`private_console/sync_queue/${qId}`] = logRec;
+      } else {
+        const simLots = Object.assign({}, loc === 'WH' ? (S.computed.whLots || {}) : (S.computed.lots || {}));
+        const schedShipAcc = {};
+        const allocMapSnap = computeGlobalOrderMaterialAllocations(false);
+        validRows.forEach((r, idx) => {
+          const code = r._resolvedCode;
+          let allocs = [];
+          if (r.lotNo) {
+            allocs = [{ lotNo: r.lotNo, qty: r.qty }];
+            simLots[`${code}||${r.lotNo}`] = E.roundQty((simLots[`${code}||${r.lotNo}`] || 0) - r.qty);
+          } else {
+            const avail = Object.keys(simLots).filter(k => k.startsWith(`${code}||`) && simLots[k] > 0.0001)
+              .map(k => ({ lotNo: k.split('||')[1], qty: E.roundQty(simLots[k]) }))
+              .sort((a, b) => (a.lotNo === 'INIT' || a.lotNo === 'WH-INIT') ? -1 : a.lotNo.localeCompare(b.lotNo));
+            let rem = r.qty;
+            for (const a of avail) {
+              if (rem <= 0.0001) break;
+              const take = E.roundQty(Math.min(a.qty, rem));
+              allocs.push({ lotNo: a.lotNo, qty: take });
+              simLots[`${code}||${a.lotNo}`] = E.roundQty(simLots[`${code}||${a.lotNo}`] - take);
+              rem = E.roundQty(rem - take);
+            }
+            if (rem > 0.0001) {
+              const fbLot = sanitizeFirebaseKey(r.poNumber ? `OUT-${r.poNumber}` : `OUT-${r.shipDate.replace(/-/g, '').slice(2)}`);
+              if (allocs.length) allocs[allocs.length - 1].qty = E.roundQty(allocs[allocs.length - 1].qty + rem);
+              else allocs.push({ lotNo: fbLot, qty: rem });
+            }
+          }
+          const matchedSc = r.poNumber ? Object.values(S.schedules || {}).find(s =>
+            s && s.status !== 'CLOSED' && s.itemCode === code &&
+            (getOrderNo(s) === r.poNumber) && (!r.poLine || !s.poLine || String(s.poLine) === String(r.poLine)) &&
+            (!r.invoiceNo || !s.invoiceNo || String(s.invoiceNo).toLowerCase() === r.invoiceNo.toLowerCase())
+          ) : null;
+          const matchedSchedId = matchedSc ? matchedSc.schedId : '';
+          allocs.forEach((al, subIdx) => {
+            const txId = `${genId('OUT')}-${idx + 1}${allocs.length > 1 ? 'B' + (subIdx + 1) : ''}`;
+            const logId = genId('LOG'), qId = genId('Q');
+            const tx = {
+              txId, txType: 'OUTBOUND', location: loc, status: 'ACTIVE', txDate: r.shipDate, itemCode: code,
+              goodQty: al.qty, scrapQty: 0, reworkQty: 0, lotNo: al.lotNo, schedId: matchedSchedId,
+              poNumber: r.poNumber, poLine: r.poLine, invoiceNo: r.invoiceNo, drawingNo: r.drawingNo, partNo: r.partNo,
+              consumedLots: [], operatorAlias: S.auth.alias, createdAt: ts
+            };
+            const auditRec = { logId, action: 'TX_CREATE', refTxId: txId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: r.poNumber ? `PO:${r.poNumber}` : 'Excel出貨', reason: r.note || 'Excel導入出貨', serverTime: ts };
+            updates[`public_view/transactions/${txId}`] = tx;
+            updates[`private_console/audit_logs/${logId}`] = auditRec;
+            updates[`private_console/sync_queue/${qId}`] = { ...auditRec, tx };
+          });
+          if (matchedSchedId) {
+            const scObj = S.schedules[matchedSchedId];
+            const prevAcc = schedShipAcc[matchedSchedId] != null ? schedShipAcc[matchedSchedId] : (Number(scObj.shippedQty) || 0);
+            const nextShip = E.roundQty(prevAcc + r.qty);
+            schedShipAcc[matchedSchedId] = nextShip;
+            updates[`public_view/schedules/${matchedSchedId}/shippedQty`] = nextShip;
+            if (nextShip >= Number(scObj.qty) - 0.0001 && !scObj.issueFlag) {
+              updates[`public_view/schedules/${matchedSchedId}/status`] = 'CLOSED';
+              updates[`public_view/schedules/${matchedSchedId}/closeType`] = 'MANUAL_OUTBOUND';
+              updates[`public_view/schedules/${matchedSchedId}/preCloseShippedQty`] = prevAcc;
+              updates[`public_view/schedules/${matchedSchedId}/closedAt`] = ts;
+              updates[`public_view/schedules/${matchedSchedId}/closedReason`] = 'Excel導入出貨結案';
+              if (!Array.isArray(scObj.materialBreakdown) || scObj.materialBreakdown.length === 0) {
+                const pack = allocMapSnap[matchedSchedId];
+                if (pack && pack.rows && pack.rows.length) {
+                  updates[`public_view/schedules/${matchedSchedId}/materialBreakdown`] = pack.rows;
+                  updates[`public_view/schedules/${matchedSchedId}/fgUsedSnapshot`] = pack.fgUsed || 0;
+                  updates[`public_view/schedules/${matchedSchedId}/needProduceSnapshot`] = pack.needProduce || 0;
+                  updates[`public_view/schedules/${matchedSchedId}/snapshotAt`] = ts;
+                  updates[`public_view/schedules/${matchedSchedId}/snapshotSource`] = 'OUTBOUND_TX';
+                }
+              }
+            }
+          }
+        });
+      }
+
+      if (itemsTouched) updates['private_console/sync_flags/itemsDirty'] = true;
+      updates['private_console/sync_flags/mirrorDirty'] = true;
+
+      try {
+        await commitMultiPath(updates);
+        close();
+        E.showToast(`導入完成（${validRows.length} 筆）`, 'success');
+        if (S.ui.activeTab === 'admin' && W.renderAdminPanel) W.renderAdminPanel();
+        if (S.ui.activeTab === 'field' && W.renderFieldPanel) W.renderFieldPanel();
+      } catch (err) { E.showToast('導入失敗：' + err.message, 'error'); }
+    });
+  }
+
+  Object.assign(W, {
+    ensureCalendarTabAndPanel,
+    getScheduleLightInfo,
+    renderUnifiedReadinessPanel,
+    startReadinessObserver,
+    getGroupedOrderPacks,
+    renderShipReminderBar,
+    renderCalendarPanel,
+    isComponentDeductedActive,
+    findInboundInfoForLot,
+    resolveComponentsForBreakdownRow,
+    openEditMaterialBreakdownModal,
+    openEditRowComponentsModal,
+    handleBackfillDeductClosedSchedule,
+    handleMarkScheduleDeductExempt,
+    handleDeductComponentsStock,
+    enhanceTracePanelWithOrderHistory,
+    startTraceObserver,
+    openOrderDetailModal,
+    checkAndAutoCloseSchedules,
+    handleReportOrResolveIssue,
+    openExcelImportModal
+  });
+})();
