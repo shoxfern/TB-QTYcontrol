@@ -18,7 +18,7 @@
   const {
     S, E, CState, Idx,
     ensureIndexes, ensureAuditIndex, debounce,
-    parseNumOrExpr, resolveAllCalcInputs, matchMultiKeywords,
+    parseNumOrExpr, resolveAllCalcInputs, matchMultiKeywords, scorePrimaryMatch,
     mountSearchCombo, scanAndEnhanceAllControls,
     formatLocalYmd, localTodayStr, diffDaysFromToday, formatCountdownBadge,
     sanitizeFirebaseKey, formatItemSpecHtml, findItemByCodeOrSpec,
@@ -165,10 +165,11 @@
           const lineTag = sc.poLine ? `#${sc.poLine}` : '';
           const rows = pack.rows || [];
 
-          const lotHtml = rows.slice(0, 8).map(r => {
-            const cls = r.role === 'FG_STOCK' ? 'is-fg' : (r.role === 'SHORTAGE' || r.lotNo === '待補進貨批號' ? 'is-short' : '');
+          const usableRows = rows.filter(r => r && r.role !== 'SHORTAGE' && r.lotNo !== '待補進貨批號');
+          const lotHtml = usableRows.slice(0, 8).map(r => {
+            const cls = r.role === 'FG_STOCK' ? 'is-fg' : '';
             return `<span class="lot-chip-mini ${cls}">${E.escapeHtml(r.itemCode)}: ${E.escapeHtml(r.lotNo)} (${r.qty})</span>`;
-          }).join('') + (rows.length > 8 ? `<span class="muted">...共${rows.length}批</span>` : '');
+          }).join('') + (usableRows.length > 8 ? `<span class="muted">...共${usableRows.length}批</span>` : '');
 
           return `
             <div class="readiness-card light-${info.light}">
@@ -177,7 +178,7 @@
                   <strong style="font-size:1.02rem;">${E.escapeHtml(getOrderNo(sc) + lineTag)}</strong>
                   ${sc.invoiceNo ? `<span class="badge badge-blue" style="margin-left:4px;">${E.escapeHtml(sc.invoiceNo)}</span>` : ''}
                   <span style="margin-left:6px; font-weight:700;">${E.escapeHtml(sc.itemCode)}</span>
-                  <span class="muted" style="font-size:0.84rem; margin-left:6px;">待出 <strong>${rem}</strong> / 總 ${qty}</span>
+                  <span class="muted" style="font-size:0.84rem; margin-left:6px;">待出 <strong>${rem}</strong></span>
                   ${formatItemSpecHtml(it || { drawingNo: sc.drawingNo, partNo: sc.partNo })}
                 </div>
                 <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
@@ -188,11 +189,10 @@
               </div>
               <div style="font-size:0.82rem; color:var(--muted); margin-top:6px; display:flex; gap:12px; flex-wrap:wrap;">
                 <span>出貨日：<strong>${E.escapeHtml(sc.dueDate || '待排期')}</strong></span>
-                <span>現貨：庫房 <strong>${wh}</strong> / 現場 <strong>${fl}</strong></span>
-                <span>現貨 <strong>${pack.fgUsed || 0}</strong> ｜ 待做 <strong>${pack.needProduce || 0}</strong></span>
+                <span>待做：<strong>${pack.needProduce || 0}</strong></span>
               </div>
               ${info.shortageText ? `<div class="${info.light === 'YELLOW' ? 'yellow-callout' : 'warn-callout'}" style="margin:8px 0 6px;">${info.light === 'YELLOW' ? '⚠️' : '🚨'} ${E.escapeHtml(info.shortageText)}</div>` : ''}
-              <div style="margin-top:6px;">${lotHtml || '<span class="muted">免用料</span>'}</div>
+              ${lotHtml ? `<div style="margin-top:6px;">${lotHtml}</div>` : (!info.shortageText ? `<div style="margin-top:6px;"><span class="muted">免用料</span></div>` : '')}
             </div>`;
         }).join('');
       }
@@ -437,9 +437,9 @@
         return `
           <button type="button" class="cal-ev ev-${info.light}" data-cal-sched="${E.escapeHtml(sc.schedId)}" title="${E.escapeHtml(getOrderNo(sc) + lineTag + ' ' + sc.itemCode + ' × ' + sc.qty)}">
             <div class="cal-ev-top">
-              <span>${lightIco[info.light] || '⚪'}${soonBell} ${E.escapeHtml(getOrderNo(sc) + lineTag)}</span>
-              <span>${E.escapeHtml(info.label)}</span>
+              <span>${lightIco[info.light] || '⚪'}${soonBell} ${E.escapeHtml(info.label)}</span>
             </div>
+            <div class="cal-ev-po">${E.escapeHtml(getOrderNo(sc) + lineTag)}</div>
             <div class="cal-ev-sub">${E.escapeHtml(invPart + sc.itemCode)}×${E.roundQty(Number(sc.qty) || 0)}</div>
           </button>`;
       }).join('');
@@ -644,6 +644,12 @@
         if (kw && !matchMultiKeywords(x.haystack, kw)) return false;
         return true;
       });
+      if (kw) {
+        lastFiltered = lastFiltered
+          .map((x, i) => ({ x, i, s: Math.min(scorePrimaryMatch(x.sc.itemCode, kw), scorePrimaryMatch(getOrderNo(x.sc), kw)) }))
+          .sort((a, b) => a.s - b.s || a.i - b.i)
+          .map(o => o.x);
+      }
 
       const fOpen = lastFiltered.filter(x => !x.isClosed).length;
       const fClosed = lastFiltered.filter(x => x.isClosed).length;
@@ -787,16 +793,17 @@
     const first = sources[0];
     const totalQty = E.roundQty(sources.reduce((acc, t) => acc + (Number(t.goodQty) || 0), 0));
     const locSet = new Set(sources.map(t => t.location === 'WH' ? '🏬庫房' : '🏭現場'));
+    const genericOps = new Set(['管理員', '操作員', '展示管理員', '系統自動結案', '現場盤點', '庫房盤點']);
     const detailParts = [];
     sources.forEach(t => {
       const aud = auditByRef.get(t.txId);
-      if (t.sourceFile) detailParts.push(`檔:${t.sourceFile}`);
-      else if (aud && aud.customerOrTarget) detailParts.push(aud.customerOrTarget);
-      else if (t.txType === 'WORKLOG') detailParts.push(`站別:${t.stepName || '末站報工'}`);
-      else if (t.operatorAlias) detailParts.push(t.operatorAlias);
+      if (t.sourceFile) detailParts.push(t.sourceFile);
+      else if (aud && aud.customerOrTarget && !genericOps.has(aud.customerOrTarget)) detailParts.push(aud.customerOrTarget);
+      else if (t.txType === 'WORKLOG' && t.stepName) detailParts.push(t.stepName);
+      else if (t.operatorAlias && !genericOps.has(t.operatorAlias)) detailParts.push(t.operatorAlias);
     });
     const uniqDetails = Array.from(new Set(detailParts.filter(Boolean)));
-    const typeLabel = first.txType === 'WORKLOG' ? '⚙️ 報工產出' : (first.txType === 'ADJUST' ? '⚖️ 盤點補入' : '📥 進貨入庫');
+    const typeLabel = first.txType === 'WORKLOG' ? '⚙️ 報工' : (first.txType === 'ADJUST' ? '⚖️ 盤點' : '📥 進貨');
 
     return {
       typeLabel,
@@ -806,6 +813,20 @@
       txIds: sources.map(t => t.txId),
       isWorklog: first.txType === 'WORKLOG'
     };
+  }
+
+  function formatCleanSourceText(raw) {
+    if (!raw) return '--';
+    const parts = String(raw)
+      .replace(/📥\s*進貨入庫/g, '📥 進貨')
+      .replace(/⚙️\s*報工產出/g, '⚙️ 報工')
+      .replace(/⚖️\s*盤點補入/g, '⚖️ 盤點')
+      .replace(/📦\s*期初庫存/g, '📦 期初')
+      .replace(/（入庫[^）]*）/g, '')
+      .split(/[｜|]/)
+      .map(s => s.trim())
+      .filter(s => s && !/^(管理員|操作員|展示管理員|系統自動結案|現場盤點|庫房盤點)$/.test(s));
+    return parts.join(' · ') || '--';
   }
 
   function resolveComponentsForBreakdownRow(row) {
@@ -1672,21 +1693,11 @@
       const unDeductedQty = E.roundQty(Math.max(0, qty - linkedOutQty));
       const showBackfillBtn = S.auth.isAuthorized && info.light === 'CLOSED' && !sc.deductExempt && unDeductedQty > 0.0001 && tot > 0.0001 && sc.source !== 'HIST_MANUAL' && sc.closeType !== 'OPOR_CANCELLED';
       const rows = pack.rows || [];
-      const modeTag = sc.manualOverride ? '手動鎖定' : (info.light === 'CLOSED' ? '歷史紀錄' : '自動配批');
-
       let explainTxt = '';
-      if (info.light === 'CLOSED') {
-        explainTxt = pack.isClosedNoSnap
-          ? '無批號紀錄，可點右邊補填。'
-          : `已結案（${sc.closedReason || '歸檔'}），點下方看零組件。`;
-      } else if (sc.manualOverride) {
-        explainTxt = '已鎖定，點下方看零組件。';
-      } else if (pack.fgUsed > 0 && pack.needProduce > 0) {
-        explainTxt = `現貨 <strong>${pack.fgUsed}</strong>，待做 <strong>${pack.needProduce}</strong> 的用料：`;
-      } else if (pack.fgUsed > 0 && pack.needProduce <= 0) {
-        explainTxt = `現貨足 <strong>${pack.fgUsed}</strong>，點下方看零組件。`;
-      } else {
-        explainTxt = `自動配批（<strong>${rem}</strong>），點擊看來源。`;
+      if (info.light === 'CLOSED' && pack.isClosedNoSnap) {
+        explainTxt = '無批號紀錄，可點右邊補填。';
+      } else if (info.light !== 'CLOSED' && !sc.manualOverride && pack.fgUsed > 0 && pack.needProduce > 0) {
+        explainTxt = `現貨 <strong>${pack.fgUsed}</strong> ｜ 待做 <strong>${pack.needProduce}</strong>`;
       }
 
       const matRowsHtml = rows.length === 0
@@ -1704,18 +1715,17 @@
               : [];
             const allCompsDeducted = compRes.mode === 'MANUAL' && Array.isArray(r.components) && r.components.length > 0 && undeductedComps.length === 0;
 
-            const tag = isFg ? `<span class="badge badge-green" style="margin-left:4px;">成品現貨</span>`
-              : (r.role === 'SEMI_STOCK' ? `<span class="badge badge-blue" style="margin-left:4px;">半成品現貨</span>`
-              : (isShort ? `<span class="badge badge-red" style="margin-left:4px;">缺料待補</span>` : ''));
+            const tag = isShort ? `<span class="badge badge-red" style="margin-left:4px;">缺料</span>`
+              : (r.role === 'SEMI_STOCK' ? `<span class="badge badge-blue" style="margin-left:4px;">半成品</span>` : '');
             const compHintBadge = hasCompCount > 0
-              ? `<span class="badge badge-blue" style="margin-left:4px;">🔩 ${hasCompCount}件零組件</span>`
-              : (compRes.selfInbound ? `<span class="badge badge-raw" style="margin-left:4px;">📄 進貨資料</span>` : '');
+              ? `<span class="badge badge-blue" style="margin-left:4px;">🔩 ${hasCompCount}</span>`
+              : '';
 
             const selfSrcLine = r.sourceNote
-              ? `<strong>本項來源：</strong>${E.escapeHtml(r.sourceNote)}`
+              ? `<strong>來源：</strong>${E.escapeHtml(formatCleanSourceText(r.sourceNote))}`
               : (compRes.selfInbound
-                ? `<strong>來源：</strong>${E.escapeHtml(compRes.selfInbound.typeLabel)} ｜ ${E.escapeHtml(compRes.selfInbound.inDate)} ｜ ${E.escapeHtml(compRes.selfInbound.sourceText)}${compRes.selfInbound.qty > 0 ? `（入庫數 ${compRes.selfInbound.qty}）` : ''}${compRes.selfInbound.txIds.length ? ` ｜ 單號 <code>${E.escapeHtml(compRes.selfInbound.txIds[0])}</code>` : ''}`
-                : `<strong>來源：</strong>無入庫紀錄（可點右邊補填）`);
+                ? `<span title="${E.escapeHtml(compRes.selfInbound.txIds.join(', '))}"><strong>來源：</strong>${E.escapeHtml(formatCleanSourceText(`${compRes.selfInbound.typeLabel}｜${compRes.selfInbound.inDate}｜${compRes.selfInbound.sourceText}`))}</span>`
+                : '');
 
             const compSubHtml = compRes.items.length === 0
               ? `<div class="muted" style="font-size:0.8rem;">無零組件，點右邊「修改」補填。</div>`
@@ -1725,27 +1735,37 @@
                     <tr>
                       <th>零組件</th>
                       <th>批號</th>
-                      <th>進貨日</th>
+                      <th>日期</th>
                       <th>來源</th>
                       <th class="num">用量</th>
                       <th></th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${compRes.items.map(ci => `
+                    ${compRes.items.map(ci => {
+                      const cleanSrc = formatCleanSourceText(ci.sourceText);
+                      const txTip = ci.txIds && ci.txIds.length ? `單號：${ci.txIds.join(', ')}` : '';
+                      const showPerRowDeduct = !allCompsDeducted && compRes.mode === 'MANUAL';
+                      const rowDeductBadge = showPerRowDeduct
+                        ? (ci.deductedTxId
+                            ? `<div><span class="badge badge-green" style="font-size:0.68rem;">已扣</span></div>`
+                            : `<div><span class="badge badge-yellow" style="font-size:0.68rem;">未扣</span></div>`)
+                        : '';
+                      return `
                       <tr>
                         <td><strong>${E.escapeHtml(ci.itemCode)}</strong>${formatItemSpecHtml(S.items && S.items[ci.itemCode])}${ci.subHint ? `<div class="muted" style="font-size:0.72rem;">└ ${E.escapeHtml(ci.subHint)}</div>` : ''}</td>
-                        <td><code>${E.escapeHtml(ci.lotNo || '--')}</code>${ci.deductedTxId ? `<div><span class="badge badge-green" style="font-size:0.68rem;">已扣帳</span></div>` : ''}</td>
+                        <td><code>${E.escapeHtml(ci.lotNo || '--')}</code>${rowDeductBadge}</td>
                         <td style="white-space:nowrap;">${E.escapeHtml(ci.inDate || '--')}</td>
-                        <td>${E.escapeHtml(ci.sourceText || '--')}${ci.txIds && ci.txIds.length ? `<div class="muted" style="font-size:0.72rem;">單號：${E.escapeHtml(ci.txIds.join(', '))}</div>` : ''}</td>
+                        <td title="${E.escapeHtml(txTip)}">${E.escapeHtml(cleanSrc)}</td>
                         <td class="num"><strong>${ci.qty}</strong></td>
-                        <td>${ci.lotNo && ci.lotNo !== '--' && ci.lotNo !== '待補填實際批號' ? `<button type="button" class="btn btn-outline btn-sm" data-trace-lot="${E.escapeHtml(ci.lotNo)}" title="跳轉批號追溯頁">🔍</button>` : ''}</td>
-                      </tr>`).join('')}
+                        <td>${ci.lotNo && ci.lotNo !== '--' && ci.lotNo !== '待補填實際批號' ? `<button type="button" class="btn btn-outline btn-sm" data-trace-lot="${E.escapeHtml(ci.lotNo)}" title="追溯批號">🔍</button>` : ''}</td>
+                      </tr>`;
+                    }).join('')}
                   </tbody>
                 </table>`;
 
             return `
-              <tr class="${trCls} mat-row-clickable" data-exp-toggle="${E.escapeHtml(expKey)}" title="點擊展開／收合零組件與進貨資料">
+              <tr class="${trCls} mat-row-clickable" data-exp-toggle="${E.escapeHtml(expKey)}" title="點擊展開零組件">
                 <td><span class="mat-exp-arrow">${isOpen ? '▼' : '▶'}</span><strong>${E.escapeHtml(r.itemCode)}</strong>${tag}${compHintBadge}</td>
                 <td>${E.escapeHtml(r.lotNo || '--')}</td>
                 <td>${E.escapeHtml(r.inDate || '--')}</td>
@@ -1756,8 +1776,8 @@
                   <div class="comp-drawer-box">
                     <div class="comp-drawer-head">
                       <div>
-                        <strong>🔩 ${E.escapeHtml(r.itemCode)}（批號 ${E.escapeHtml(r.lotNo || '--')}）零組件</strong>
-                        <span class="badge badge-blue" style="margin-left:4px;">${E.escapeHtml(compRes.modeLabel)}</span>
+                        <strong>🔩 零組件</strong>
+                        ${compRes.mode === 'BOM_REF' ? `<span class="badge badge-blue" style="margin-left:4px;">BOM 推估</span>` : ''}
                       </div>
                       <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
                         ${S.auth.isAuthorized && undeductedComps.length > 0 ? `<button type="button" class="btn btn-danger btn-sm" data-deduct-comp-sid="${E.escapeHtml(sc.schedId)}" data-deduct-comp-idx="${rIdx}">📉 補扣(${undeductedComps.length})</button>` : ''}
@@ -1765,12 +1785,15 @@
                         ${S.auth.isAuthorized ? `<button type="button" class="btn btn-outline btn-sm" data-edit-comp-sid="${E.escapeHtml(sc.schedId)}" data-edit-comp-idx="${rIdx}">✏️ 修改</button>` : ''}
                       </div>
                     </div>
-                    <div class="comp-self-meta">${selfSrcLine}</div>
+                    ${selfSrcLine ? `<div class="comp-self-meta">${selfSrcLine}</div>` : ''}
                     ${compSubHtml}
                   </div>
                 </td>
               </tr>`;
           }).join('');
+
+      const poQtyNote = (sc.poQty && Math.abs(E.roundQty(sc.poQty) - qty) > 0.0001) ? `（總 ${sc.poQty}）` : '';
+      const toWhNote = (info.light !== 'CLOSED' && toWh > 0.0001) ? ` ｜ 交庫 <strong>${toWh}</strong>` : '';
 
       return `
         <div class="order-line-item-card light-${info.light}">
@@ -1786,30 +1809,30 @@
               ${info.light === 'RED' ? `<span class="badge badge-red">🔴 ${E.escapeHtml(info.label)}</span>` : (lightBadgeMap[info.light] || '')}
               ${S.auth.isAuthorized && info.light !== 'CLOSED' ? `<button type="button" class="btn btn-outline btn-sm" data-od-issue="${E.escapeHtml(sc.schedId)}">${sc.issueFlag ? '✅ 解除異常' : '⚠️ 有問題'}</button>` : ''}
               ${showBackfillBtn ? `<button type="button" class="btn btn-danger btn-sm" data-od-deduct="${E.escapeHtml(sc.schedId)}" data-od-deduct-qty="${unDeductedQty}">🚚 補扣(${unDeductedQty})</button>` : ''}
-              ${showBackfillBtn && isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-od-exempt="${E.escapeHtml(sc.schedId)}" title="若已由庫房帳清掉，點此免扣">📌 免扣</button>` : ''}
+              ${showBackfillBtn && isAdmin ? `<button type="button" class="btn btn-outline btn-sm" data-od-exempt="${E.escapeHtml(sc.schedId)}" title="免補扣">📌 免扣</button>` : ''}
             </div>
           </div>
 
           <div style="display:flex; justify-content:space-between; font-size:0.84rem; margin-top:8px; flex-wrap:wrap; gap:6px;">
-            <span>已出 <strong>${shipped}</strong> / 本批 <strong>${qty}</strong>${sc.poQty ? `（訂單總數 ${sc.poQty}）` : ''} ｜ 交庫房：<strong>${toWh}</strong></span>
-            <span>${info.light === 'CLOSED' ? '已出完' : `欠 <strong>${rem}</strong> (${pct}%)`}</span>
+            <span>已出 <strong>${shipped}</strong> / ${qty}${poQtyNote}${toWhNote}</span>
+            ${info.light === 'CLOSED' ? '' : `<span>欠 <strong>${rem}</strong></span>`}
           </div>
           <div class="prog-track"><div class="prog-fill" style="width:${info.light === 'CLOSED' ? 100 : pct}%;"></div></div>
 
           <div class="detail-stat-grid">
-            <div class="detail-stat-box"><div class="lbl">🏬 庫房現貨</div><div class="val">${wh}</div></div>
-            <div class="detail-stat-box"><div class="lbl">🏭 現場現貨</div><div class="val">${fl}</div></div>
-            <div class="detail-stat-box"><div class="lbl">📊 全廠合計</div><div class="val">${tot}</div></div>
+            <div class="detail-stat-box"><div class="lbl">🏬 庫房</div><div class="val">${wh}</div></div>
+            <div class="detail-stat-box"><div class="lbl">🏭 現場</div><div class="val">${fl}</div></div>
+            <div class="detail-stat-box"><div class="lbl">📊 合計</div><div class="val">${tot}</div></div>
           </div>
 
-          ${info.shortageText ? `<div class="${info.light === 'YELLOW' ? 'yellow-callout' : 'warn-callout'}">⚠️ ${info.light === 'ISSUE' ? '異常原因：' : '缺料：'}<strong>${E.escapeHtml(info.shortageText)}</strong></div>` : ''}
+          ${info.shortageText ? `<div class="${info.light === 'YELLOW' ? 'yellow-callout' : 'warn-callout'}">⚠️ ${info.light === 'ISSUE' ? '異常：' : '缺料：'}<strong>${E.escapeHtml(info.shortageText)}</strong></div>` : ''}
 
           <div class="mat-trace-box">
             <div class="mat-trace-head">
-              <div><strong>🧾 用料批號</strong> <span class="badge badge-blue">${modeTag}</span></div>
+              <div><strong>🧾 用料批號</strong>${sc.manualOverride ? ` <span class="badge badge-blue">🔒 已鎖定</span>` : ''}</div>
               ${S.auth.isAuthorized ? `<button type="button" class="btn btn-outline btn-sm" data-od-mat="${E.escapeHtml(sc.schedId)}">✏️ 改批號</button>` : ''}
             </div>
-            <div class="mat-trace-sub">${explainTxt}</div>
+            ${explainTxt ? `<div class="mat-trace-sub">${explainTxt}</div>` : ''}
             <table class="mat-trace-table">
               <thead><tr><th>料號</th><th>批號</th><th>日期</th><th>用量</th></tr></thead>
               <tbody>${matRowsHtml}</tbody>
@@ -1826,7 +1849,7 @@
           <div>
             <h3 style="margin:0;">📋 訂單：${E.escapeHtml(orderNo)}</h3>
             <div class="muted" style="font-size:0.84rem; margin-top:4px;">
-              接單日：${E.escapeHtml(targetSc.orderDate || '--')} ｜ 共 ${sameOrderLines.length} 筆分批 ｜ P${E.escapeHtml(targetSc.priority || 1)}
+              接單：${E.escapeHtml(targetSc.orderDate || '--')}${sameOrderLines.length > 1 ? ` ｜ ${sameOrderLines.length} 批` : ''}
               ${targetSc.note ? `<div style="margin-top:2px;">${E.escapeHtml(targetSc.note)}</div>` : ''}
             </div>
           </div>

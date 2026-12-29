@@ -21,7 +21,7 @@ window.AppConsole = (function () {
     invalidateIndexes, invalidateAuditIndex, ensureIndexes,
     injectConsoleStyles, debounce,
     parseNumOrExpr, resolveAllCalcInputs, bindGlobalCalcSubmitGuard,
-    normalizeFuzzy, isLikelyTypoPair, matchMultiKeywords,
+    normalizeFuzzy, isLikelyTypoPair, matchMultiKeywords, scorePrimaryMatch,
     mountSearchCombo, scanAndEnhanceAllControls,
     localTodayStr, sanitizeFirebaseKey, formatItemSpecInline,
     getOrderNo, selectHasValue, isWhExcelManagedItem, isWhExcelSyncedLot,
@@ -3003,6 +3003,9 @@ window.AppConsole = (function () {
       }
       return true;
     });
+    if (kw) {
+      filtered.sort((a, b) => scorePrimaryMatch(a.code, kw) - scorePrimaryMatch(b.code, kw) || String(a.code).localeCompare(String(b.code)));
+    }
 
     if (countEl) {
       countEl.innerHTML = `顯示 <strong>${filtered.length}</strong> / 共 ${allItems.length} 項主檔${kw ? `（關鍵字：「${E.escapeHtml(kw)}」）` : ''}`;

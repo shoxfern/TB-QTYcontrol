@@ -581,8 +581,9 @@ window._WmsInternal = (function () {
       .cal-ev.ev-RED { background: #fee2e2; border-color: #fca5a5; color: #991b1b; }
       .cal-ev.ev-ISSUE { background: #7f1d1d; border-color: #ef4444; color: #fff; }
       .cal-ev.ev-CLOSED { background: #f1f5f9; border-color: #cbd5e1; color: #475569; }
-      .cal-ev-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 800; }
-      .cal-ev-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+      .cal-ev-top { display: flex; align-items: center; gap: 4px; font-weight: 800; white-space: nowrap; }
+      .cal-ev-po { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cal-ev-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; opacity: 0.92; }
       body.mode-mobile .cal-grid { grid-template-columns: repeat(7, minmax(92px, 1fr)); }
       body.mode-mobile .cal-cell { min-height: 92px; padding: 4px; }
 
@@ -871,6 +872,23 @@ window._WmsInternal = (function () {
     });
   }
 
+  function scorePrimaryMatch(primaryText, query) {
+    const q = String(query || '').trim().toLowerCase();
+    if (!q) return 0;
+    const raw = String(primaryText || '').trim().toLowerCase();
+    const fRaw = normalizeFuzzy(raw);
+    const fQ = normalizeFuzzy(q);
+    if (raw === q || (fQ && fRaw === fQ)) return 0;
+    if (raw.startsWith(q) || (fQ && fRaw.startsWith(fQ))) return 1;
+    if (raw.includes(q) || (fQ && fRaw.includes(fQ))) return 2;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    if (tokens.length > 1 && tokens.every(t => {
+      const ft = normalizeFuzzy(t);
+      return raw.includes(t) || (ft && fRaw.includes(ft));
+    })) return 2;
+    return 3;
+  }
+
   function parseOptionStyle(rawText) {
     let text = String(rawText || '').trim();
     let badge = '', badgeCls = 'badge-raw';
@@ -940,6 +958,12 @@ window._WmsInternal = (function () {
 
     const renderMenu = (filterText) => {
       matchedCache = options.filter(o => matchMultiKeywords(o.searchText || `${o.value} ${o.label || ''} ${o.sub || ''} ${o.badge || ''} ${o.display || ''}`, filterText));
+      if (String(filterText || '').trim()) {
+        matchedCache = matchedCache
+          .map((o, i) => ({ o, i, s: scorePrimaryMatch(o.label != null ? o.label : o.value, filterText) }))
+          .sort((a, b) => a.s - b.s || a.i - b.i)
+          .map(x => x.o);
+      }
       hlIndex = -1;
       if (matchedCache.length === 0) {
         const msg = filterText ? (allowCustom ? `使用「${E.escapeHtml(filterText)}」` : `查無「${E.escapeHtml(filterText)}」`) : E.escapeHtml(emptyHint);
@@ -1067,6 +1091,12 @@ window._WmsInternal = (function () {
       const curVal = getNativeVal();
       const opts = Array.from(select.options).map(o => ({ value: o.value, text: o.textContent.trim(), extra: o.dataset.search || '', disabled: o.disabled }));
       currentMatches = opts.filter(o => matchMultiKeywords(`${o.value} ${o.text} ${o.extra}`, filterText));
+      if (String(filterText || '').trim()) {
+        currentMatches = currentMatches
+          .map((o, i) => ({ o, i, s: scorePrimaryMatch(o.value || parseOptionStyle(o.text).boldHead, filterText) }))
+          .sort((a, b) => a.s - b.s || a.i - b.i)
+          .map(x => x.o);
+      }
       hlIndex = -1;
       if (currentMatches.length === 0) {
         menu.innerHTML = `<div class="wms-combo-empty">查無「${E.escapeHtml(filterText)}」</div>`;
@@ -1799,16 +1829,52 @@ window._WmsInternal = (function () {
   /* ==================== 6. 即時庫存相似搜尋與連動 CSV 匯出（安全防迴圈） ==================== */
   let isMutatingInvTable = false;
 
+  function cleanupInventoryTableLayout() {
+    const panel = document.getElementById('panel-inventory');
+    if (!panel) return { wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7 };
+
+    // 隱藏「有 WIP」篩選按鈕
+    panel.querySelectorAll('.chip, button').forEach(btn => {
+      if (btn.textContent && /WIP/i.test(btn.textContent)) {
+        btn.style.display = 'none';
+      }
+    });
+
+    const table = panel.querySelector('table');
+    if (!table) return { wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7 };
+
+    let wipColIdx = -1, totalColIdx = -1, statusColIdx = -1, visibleCols = 0;
+    const ths = Array.from(table.querySelectorAll('thead th'));
+    ths.forEach((th, idx) => {
+      const txt = th.textContent || '';
+      if (/WIP/i.test(txt)) {
+        wipColIdx = idx;
+        th.style.display = 'none';
+      } else {
+        visibleCols++;
+        if (txt.includes('全廠')) {
+          totalColIdx = idx;
+          if (txt.includes('安全')) th.textContent = '📊 全廠';
+        } else if (txt.includes('狀態')) {
+          statusColIdx = idx;
+        }
+      }
+    });
+    return { wipColIdx, totalColIdx, statusColIdx, visibleCols: visibleCols || 7 };
+  }
+
   function enhanceAndFilterInventoryTable() {
     const tbody = document.getElementById('inv-tbody');
     if (!tbody || isMutatingInvTable) return;
     isMutatingInvTable = true;
     if (CState.invObserver) CState.invObserver.disconnect();
     try {
+      const { wipColIdx, totalColIdx, statusColIdx, visibleCols } = cleanupInventoryTableLayout();
       tbody.querySelectorAll('tr.smart-empty-row').forEach(el => el.remove());
 
       const kw = CState.invSmartSearch.trim();
       const rows = Array.from(tbody.querySelectorAll('tr'));
+      const dataEntries = [];
       let visibleCount = 0;
 
       for (let i = 0; i < rows.length; i++) {
@@ -1816,9 +1882,28 @@ window._WmsInternal = (function () {
         const td0 = tr.querySelector('td');
         if (!td0 || td0.classList.contains('empty-state') || td0.colSpan > 1) continue;
 
+        const tds = tr.children;
+        // 隱藏 WIP 欄位
+        if (wipColIdx >= 0 && tds[wipColIdx]) tds[wipColIdx].style.display = 'none';
+
         const strongEl = td0.querySelector('strong');
         const code = tr.dataset.code || (strongEl ? strongEl.textContent.trim() : '');
         const it = code ? (S.items && S.items[code]) : null;
+
+        // 移除全廠欄的「/ 安全量」
+        if (totalColIdx >= 0 && tds[totalColIdx]) {
+          const wh = E.roundQty((S.computed.whStock && S.computed.whStock[code]) || 0);
+          const fl = E.roundQty((S.computed.stock && S.computed.stock[code]) || 0);
+          const tot = E.roundQty(wh + fl);
+          if (tds[totalColIdx].textContent.includes('/')) {
+            tds[totalColIdx].innerHTML = `<strong>${tot}</strong>`;
+          }
+          // 若狀態燈號僅因安全量顯示「低安全量」，改為依實際庫存顯示
+          if (statusColIdx >= 0 && tds[statusColIdx] && tds[statusColIdx].textContent.includes('低安全量')) {
+            if (tot > 0) tds[statusColIdx].innerHTML = `<span class="badge badge-green">🟢 正常</span>`;
+            else if (tot === 0) tds[statusColIdx].innerHTML = `<span class="badge badge-raw">⚪ 零庫存</span>`;
+          }
+        }
 
         if (it && (it.drawingNo || it.partNo) && !td0.querySelector('.spec-sub')) {
           td0.insertAdjacentHTML('beforeend', formatItemSpecHtml(it));
@@ -1836,12 +1921,22 @@ window._WmsInternal = (function () {
         const matched = !kw || matchMultiKeywords(haystack, kw);
         tr.style.display = matched ? '' : 'none';
         if (matched) visibleCount++;
+        const rank = matched ? (kw ? scorePrimaryMatch(code, kw) : 0) : 99;
+        dataEntries.push({ tr, code, rank });
+      }
+
+      // 依「第一欄型號相符優先，其餘放後」重排 DOM 列
+      if (dataEntries.length > 1) {
+        dataEntries.sort((a, b) => a.rank - b.rank || String(a.code).localeCompare(String(b.code)));
+        const frag = document.createDocumentFragment();
+        for (let i = 0; i < dataEntries.length; i++) frag.appendChild(dataEntries[i].tr);
+        tbody.appendChild(frag);
       }
 
       if (kw && rows.length > 0 && visibleCount === 0) {
         const trEmpty = document.createElement('tr');
         trEmpty.className = 'smart-empty-row';
-        trEmpty.innerHTML = `<td colspan="8" class="empty-state">找不到「${E.escapeHtml(kw)}」</td>`;
+        trEmpty.innerHTML = `<td colspan="${visibleCols}" class="empty-state">找不到「${E.escapeHtml(kw)}」</td>`;
         tbody.appendChild(trEmpty);
       }
     } finally {
@@ -1934,7 +2029,7 @@ window._WmsInternal = (function () {
     injectConsoleStyles, debounce,
     normalizeExpr, hasMathOp, evalMathExpr, parseNumOrExpr, resolveMathInput, resolveAllCalcInputs,
     enhanceNumberInput, bindGlobalCalcSubmitGuard,
-    normalizeFuzzy, levenshteinDist, isLikelyTypoPair, matchMultiKeywords,
+    normalizeFuzzy, levenshteinDist, isLikelyTypoPair, matchMultiKeywords, scorePrimaryMatch,
     mountSearchCombo, enhanceSelectElement, scanAndEnhanceAllControls,
     parseLocalYmd, formatLocalYmd, localTodayStr, diffDaysFromToday, formatCountdownBadge,
     sanitizeFirebaseKey, formatItemSpecHtml, formatItemSpecInline, findItemByCodeOrSpec,
