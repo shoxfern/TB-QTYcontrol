@@ -55,7 +55,6 @@ jobs:
           const outDir = '_site';
           fs.rmSync(outDir, { recursive: true, force: true });
           fs.mkdirSync(outDir, { recursive: true });
-
           const allowExt = new Set(['.html', '.css', '.js', '.png', '.jpg', '.jpeg', '.svg', '.ico', '.webp', '.webmanifest']);
           for (const entry of fs.readdirSync('.', { withFileTypes: true })) {
             if (entry.name.startsWith('.') || entry.name === outDir || entry.name === 'backend') continue;
@@ -80,15 +79,17 @@ jobs:
           fs.writeFileSync(enginePath, engineCode, 'utf8');
           console.log('✅ 已成功注入 FIREBASE_CONFIG');
 
-          // 自動替換 index.html 的 ?v= 快取版號
+          // 自動替換 index.html 的 ?v= 快取版號（含三支 WMS 模組）
           const indexPath = path.join(outDir, 'index.html');
           if (fs.existsSync(indexPath)) {
             const ver = `${process.env.GITHUB_RUN_NUMBER || Date.now()}-${(process.env.GITHUB_SHA || 'local').slice(0, 7)}`;
             let html = fs.readFileSync(indexPath, 'utf8');
             html = html
-              .replace(/(href=["']style\.css)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`)
-              .replace(/(src=["']engine\.js)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`)
-              .replace(/(src=["']console\.js)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`);
+              .replace(/(href=["'](?:\.\/)?style\.css)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`)
+              .replace(/(src=["'](?:\.\/)?engine\.js)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`)
+              .replace(/(src=["'](?:\.\/)?wms-core\.js)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`)
+              .replace(/(src=["'](?:\.\/)?wms-orders\.js)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`)
+              .replace(/(src=["'](?:\.\/)?wms-admin\.js)(\?[^"']*)?(["'])/g, `$1?v=${ver}$3`);
             fs.writeFileSync(indexPath, html, 'utf8');
             console.log(`✅ 已自動更新快取版號為 ?v=${ver}`);
           }
@@ -97,8 +98,10 @@ jobs:
       - name: 3. JavaScript 語法防呆檢查（有錯直接攔截不覆蓋線上版）
         run: |
           node --check _site/engine.js
-          node --check _site/console.js
-          echo "✅ engine.js 與 console.js 語法檢查全部通過！"
+          node --check _site/wms-core.js
+          node --check _site/wms-orders.js
+          node --check _site/wms-admin.js
+          echo "✅ 全部 JS 語法檢查通過！"
 
       - name: 4. 設定 GitHub Pages
         uses: actions/configure-pages@v5
