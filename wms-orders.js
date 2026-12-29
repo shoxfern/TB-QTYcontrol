@@ -136,13 +136,23 @@
         ISSUE: `<span class="badge badge-red">⚠️ 異常</span>`
       };
 
+      const activeFilter = CState.readinessFilter || 'ALL';
+      const filteredScheds = openScheds.filter(sc => {
+        const l = getScheduleLightInfo(sc, allocMap).light;
+        if (activeFilter === 'GREEN') return l === 'GREEN';
+        if (activeFilter === 'YELLOW') return l === 'YELLOW';
+        if (activeFilter === 'RED') return l === 'RED' || l === 'ISSUE';
+        return true;
+      });
+
       const toolbarHtml = `
         <div class="readiness-toolbar">
-          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:0.86rem;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:0.86rem;">
             <strong>備料評估</strong>
-            <span class="badge badge-green">🟢 足夠 ${cntGreen}</span>
-            <span class="badge badge-yellow">🟡 風險 ${cntYellow}</span>
-            <span class="badge badge-red">🔴 缺料/異常 ${cntRed}</span>
+            <button type="button" class="rd-filter-pill is-all ${activeFilter === 'ALL' ? 'active' : ''}" data-rd-filter="ALL">全部 ${openScheds.length}</button>
+            <button type="button" class="rd-filter-pill is-green ${activeFilter === 'GREEN' ? 'active' : ''}" data-rd-filter="GREEN">🟢 足夠 ${cntGreen}</button>
+            <button type="button" class="rd-filter-pill is-yellow ${activeFilter === 'YELLOW' ? 'active' : ''}" data-rd-filter="YELLOW">🟡 風險 ${cntYellow}</button>
+            <button type="button" class="rd-filter-pill is-red ${activeFilter === 'RED' ? 'active' : ''}" data-rd-filter="RED">🔴 缺料/異常 ${cntRed}</button>
           </div>
           <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.83rem; font-weight:700; cursor:pointer;">
             <input type="checkbox" id="chk-readiness-scrap" ${CState.readinessUseScrapRate ? 'checked' : ''} />
@@ -150,51 +160,63 @@
           </label>
         </div>`;
 
-      if (openScheds.length === 0) {
-        listEl.innerHTML = toolbarHtml + `<div class="empty-state">無待出訂單。</div>`;
+      if (filteredScheds.length === 0) {
+        listEl.innerHTML = toolbarHtml + `<div class="empty-state">${openScheds.length === 0 ? '無待出訂單。' : '此狀態無訂單。'}</div>`;
       } else {
-        listEl.innerHTML = toolbarHtml + openScheds.map(sc => {
+        const cardsHtml = filteredScheds.map(sc => {
           const info = getScheduleLightInfo(sc, allocMap);
           const pack = getOrderMaterialPack(sc, allocMap);
           const it = S.items && S.items[sc.itemCode];
           const qty = E.roundQty(Number(sc.qty) || 0);
           const shipped = E.roundQty(Number(sc.shippedQty) || 0);
           const rem = E.roundQty(Math.max(0, qty - shipped));
-          const wh = E.roundQty((S.computed.whStock && S.computed.whStock[sc.itemCode]) || 0);
-          const fl = E.roundQty((S.computed.stock && S.computed.stock[sc.itemCode]) || 0);
+          const needProd = E.roundQty(Number(pack.needProduce) || 0);
+          const readyPct = rem > 0 ? Math.max(0, Math.min(100, Math.round(((rem - needProd) / rem) * 100))) : 100;
           const lineTag = sc.poLine ? `#${sc.poLine}` : '';
-          const rows = pack.rows || [];
-
-          const usableRows = rows.filter(r => r && r.role !== 'SHORTAGE' && r.lotNo !== '待補進貨批號');
-          const lotHtml = usableRows.slice(0, 8).map(r => {
-            const cls = r.role === 'FG_STOCK' ? 'is-fg' : '';
-            return `<span class="lot-chip-mini ${cls}">${E.escapeHtml(r.itemCode)}: ${E.escapeHtml(r.lotNo)} (${r.qty})</span>`;
-          }).join('') + (usableRows.length > 8 ? `<span class="muted">...共${usableRows.length}批</span>` : '');
+          const specHtml = formatItemSpecHtml(it || { drawingNo: sc.drawingNo, partNo: sc.partNo });
+          const todoCls = (info.light === 'RED' || info.light === 'ISSUE') ? 'is-short' : (needProd <= 0.0001 ? 'is-done' : 'is-todo');
 
           return `
-            <div class="readiness-card light-${info.light}">
-              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-                <div>
-                  <strong style="font-size:1.02rem;">${E.escapeHtml(getOrderNo(sc) + lineTag)}</strong>
-                  ${sc.invoiceNo ? `<span class="badge badge-blue" style="margin-left:4px;">${E.escapeHtml(sc.invoiceNo)}</span>` : ''}
-                  <span style="margin-left:6px; font-weight:700;">${E.escapeHtml(sc.itemCode)}</span>
-                  <span class="muted" style="font-size:0.84rem; margin-left:6px;">待出 <strong>${rem}</strong></span>
-                  ${formatItemSpecHtml(it || { drawingNo: sc.drawingNo, partNo: sc.partNo })}
+            <div class="readiness-card light-${info.light}" role="button" tabindex="0" data-rd-detail="${E.escapeHtml(sc.schedId)}" title="點擊查看訂單與用料詳情">
+              <div class="rd-card-top">
+                ${lightBadgeMap[info.light] || ''}
+                ${formatCountdownBadge(sc.dueDate, false, info.light === 'ISSUE')}
+              </div>
+
+              <div class="rd-card-head">
+                <div class="rd-card-model">${E.escapeHtml(sc.itemCode)}</div>
+                <div class="rd-card-order">
+                  <span>${E.escapeHtml(getOrderNo(sc) + lineTag)}</span>
+                  ${sc.invoiceNo ? `<span class="badge badge-blue">${E.escapeHtml(sc.invoiceNo)}</span>` : ''}
                 </div>
-                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                  ${formatCountdownBadge(sc.dueDate, false, info.light === 'ISSUE')}
-                  ${lightBadgeMap[info.light] || ''}
-                  <button type="button" class="btn btn-outline btn-sm" data-rd-detail="${E.escapeHtml(sc.schedId)}">🔍 詳情</button>
+                ${specHtml ? `<div class="rd-card-specs">${specHtml}</div>` : ''}
+              </div>
+
+              <div class="rd-metrics-row">
+                <div class="rd-metric-box">
+                  <span class="rd-metric-lbl">待出</span>
+                  <span class="rd-metric-val">${rem}</span>
+                </div>
+                <div class="rd-metric-box ${todoCls}">
+                  <span class="rd-metric-lbl">待做</span>
+                  <span class="rd-metric-val">${needProd}</span>
                 </div>
               </div>
-              <div style="font-size:0.82rem; color:var(--muted); margin-top:6px; display:flex; gap:12px; flex-wrap:wrap;">
-                <span>出貨日：<strong>${E.escapeHtml(sc.dueDate || '待排期')}</strong></span>
-                <span>待做：<strong>${pack.needProduce || 0}</strong></span>
+
+              <div class="rd-mini-prog" title="現貨備妥率 ${readyPct}%">
+                <div class="rd-mini-prog-fill light-${info.light}" style="width:${Math.max(readyPct, needProd > 0 ? 6 : 100)}%;"></div>
               </div>
-              ${info.shortageText ? `<div class="${info.light === 'YELLOW' ? 'yellow-callout' : 'warn-callout'}" style="margin:8px 0 6px;">${info.light === 'YELLOW' ? '⚠️' : '🚨'} ${E.escapeHtml(info.shortageText)}</div>` : ''}
-              ${lotHtml ? `<div style="margin-top:6px;">${lotHtml}</div>` : (!info.shortageText ? `<div style="margin-top:6px;"><span class="muted">免用料</span></div>` : '')}
+
+              ${info.shortageText ? `<div class="rd-card-alert ${info.light === 'YELLOW' ? 'is-yellow' : 'is-red'}">${info.light === 'YELLOW' ? '⚠️' : '🚨'} ${E.escapeHtml(info.shortageText)}</div>` : ''}
+
+              <div class="rd-card-foot">
+                <span>📅 ${E.escapeHtml(sc.dueDate || '待排期')}</span>
+                <span class="rd-card-arrow">›</span>
+              </div>
             </div>`;
         }).join('');
+
+        listEl.innerHTML = toolbarHtml + `<div class="readiness-grid">${cardsHtml}</div>`;
       }
 
       const chk = listEl.querySelector('#chk-readiness-scrap');
@@ -204,8 +226,21 @@
           renderUnifiedReadinessPanel();
         });
       }
-      listEl.querySelectorAll('[data-rd-detail]').forEach(btn => {
-        btn.addEventListener('click', () => openOrderDetailModal(btn.dataset.rdDetail));
+      listEl.querySelectorAll('[data-rd-filter]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const next = btn.dataset.rdFilter;
+          CState.readinessFilter = (CState.readinessFilter === next && next !== 'ALL') ? 'ALL' : next;
+          renderUnifiedReadinessPanel(allocMap);
+        });
+      });
+      listEl.querySelectorAll('[data-rd-detail]').forEach(card => {
+        card.addEventListener('click', () => openOrderDetailModal(card.dataset.rdDetail));
+        card.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openOrderDetailModal(card.dataset.rdDetail);
+          }
+        });
       });
     } finally {
       isRenderingReadiness = false;
@@ -1544,22 +1579,90 @@
     }
   }
 
-  /* ==================== 5. 批號追溯連動（安全 disconnect + 簽章防無限迴圈） ==================== */
+  /* ==================== 5. 批號追溯連動（中性用語修正＋安全防無限迴圈） ==================== */
   let isMutatingTrace = false;
+
+  function sanitizeTraceNodeTexts(rootEl) {
+    if (!rootEl) return;
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null);
+    const textNodes = [];
+    let n;
+    while ((n = walker.nextNode())) {
+      if (n.parentElement && n.parentElement.closest('.wms-trace-order-card')) continue;
+      if (n.nodeValue && /[🚨流出警報攔截]|單位出貨！/.test(n.nodeValue)) {
+        textNodes.push(n);
+      }
+    }
+    textNodes.forEach(node => {
+      let v = node.nodeValue;
+      v = v
+        .replace(/🚨\s*流出警報：\s*此批號（或其衍生成品）已有/g, '📦 出貨紀錄：此批號（含成品）已出貨')
+        .replace(/🚨\s*流出警報：?/g, '📦 出貨紀錄：')
+        .replace(/流出警報：?/g, '出貨紀錄：')
+        .replace(/單位出貨！/g, '單位')
+        .replace(/流向半成品、併批成品與出貨攔截/g, '半成品、成品與出貨紀錄')
+        .replace(/出貨攔截/g, '出貨紀錄')
+        .replace(/🚨\s*已出貨/g, '🚚 已出貨')
+        .replace(/🚨/g, '🚚')
+        .replace(/流出/g, '出貨')
+        .replace(/警報/g, '紀錄')
+        .replace(/攔截/g, '紀錄');
+      if (v !== node.nodeValue) node.nodeValue = v;
+    });
+  }
+
+  function normalizeTracePanelTone(outEl) {
+    const panel = document.getElementById('panel-trace');
+    if (panel && panel.dataset.wmsTraceHeadCalm !== '1') {
+      panel.dataset.wmsTraceHeadCalm = '1';
+      panel.querySelectorAll('h2, h3, p, .muted, .panel-header *').forEach(el => {
+        if (!el.closest('#trace-output')) sanitizeTraceNodeTexts(el);
+      });
+    }
+    if (!outEl) return;
+
+    // 1. 先將 engine.js 輸出的紅色警報容器轉為中性藍／綠樣式
+    outEl.querySelectorAll('div').forEach(el => {
+      if (el.closest('.wms-trace-order-card')) return;
+      const cls = String(el.className || '');
+      const txt = el.textContent || '';
+      const isTopBanner = /流出警報|出貨紀錄：此批號/.test(txt) && (el.querySelector('ul, li') || /alert|warn|danger|leak|callout/i.test(cls) || /border|background/i.test(el.getAttribute('style') || ''));
+      if (isTopBanner) {
+        el.classList.add('wms-trace-calm-box');
+        return;
+      }
+      const isShipLeaf = (/🚨\s*已出貨|🚚\s*已出貨/.test(txt) && txt.length < 220 && !el.querySelector('table'));
+      if (isShipLeaf) {
+        el.classList.add('wms-trace-calm-node');
+      }
+    });
+
+    // 2. 替換所有危言聳聽字眼（流出、警報、攔截、警鈴符號）
+    sanitizeTraceNodeTexts(outEl);
+  }
 
   function enhanceTracePanelWithOrderHistory(force = false) {
     const outEl = document.getElementById('trace-output');
     const inpEl = document.getElementById('trace-lot-input');
     if (!outEl || !inpEl || isMutatingTrace) return;
-    const lotKw = inpEl.value.trim();
-    if (!lotKw || outEl.querySelector('.empty-state')) return;
 
+    const firstChild = outEl.firstElementChild;
+    const alreadyCalmed = Boolean(firstChild && firstChild.dataset && firstChild.dataset.wmsCalm === '1');
+    const lotKw = inpEl.value.trim();
     const sig = `${lotKw.toLowerCase()}@${Idx.version}`;
-    if (!force && outEl.dataset.wmsTraceSig === sig && outEl.querySelector('.wms-trace-order-card')) return;
+    if (!force && alreadyCalmed && outEl.dataset.wmsTraceSig === sig) return;
 
     isMutatingTrace = true;
     if (CState.traceObserver) CState.traceObserver.disconnect();
     try {
+      normalizeTracePanelTone(outEl);
+      if (outEl.firstElementChild) outEl.firstElementChild.dataset.wmsCalm = '1';
+
+      if (!lotKw || outEl.querySelector('.empty-state')) {
+        outEl.dataset.wmsTraceSig = sig;
+        return;
+      }
+
       outEl.querySelectorAll('.wms-trace-order-card').forEach(el => el.remove());
 
       const lotLow = lotKw.toLowerCase();
@@ -1599,23 +1702,23 @@
       const openQtySum = E.roundQty(hits.filter(h => !h.isClosed).reduce((acc, h) => acc + h.qty, 0));
 
       if (shippedQtySum > 0) {
-        const alertEl = document.createElement('div');
-        alertEl.className = 'warn-callout wms-trace-order-card';
-        alertEl.style.marginBottom = '10px';
-        alertEl.innerHTML = `🚨 <strong>已出貨 ${shippedQtySum}</strong>${openQtySum > 0 ? `（未出預配 ${openQtySum}）` : ''}`;
-        outEl.insertBefore(alertEl, outEl.firstChild);
+        const infoEl = document.createElement('div');
+        infoEl.className = 'info-callout wms-trace-order-card';
+        infoEl.style.marginBottom = '10px';
+        infoEl.innerHTML = `🚚 <strong>已出貨 ${shippedQtySum}</strong>${openQtySum > 0 ? `（待出預配 ${openQtySum}）` : ''}`;
+        outEl.insertBefore(infoEl, outEl.firstChild);
       }
 
       const card = document.createElement('div');
       card.className = 'card wms-trace-order-card';
       card.style.marginTop = '12px';
-      card.style.borderLeft = shippedQtySum > 0 ? '4px solid #dc2626' : '4px solid #2563eb';
+      card.style.borderLeft = shippedQtySum > 0 ? '4px solid #16a34a' : '4px solid #2563eb';
       card.innerHTML = `
-        <h4 style="margin:0 0 8px;">📦 訂單流向（${hits.length}）</h4>
+        <h4 style="margin:0 0 8px;">📦 關聯訂單（${hits.length}）</h4>
         <div class="table-wrap">
           <table class="data-table" style="font-size:0.84rem;">
             <thead>
-              <tr><th>狀態</th><th>出貨日</th><th>PO / INV</th><th>流向</th><th class="num">用量</th><th>扣帳</th><th></th></tr>
+              <tr><th>狀態</th><th>出貨日</th><th>PO / INV</th><th>用途</th><th class="num">用量</th><th>扣帳</th><th></th></tr>
             </thead>
             <tbody>
               ${hits.map(h => {
@@ -1625,7 +1728,7 @@
                   : `出貨 <strong>${E.escapeHtml(h.usedItem)}</strong>`;
                 return `
                   <tr>
-                    <td>${h.isClosed ? '<span class="badge badge-red">✅ 已出貨</span>' : '<span class="badge badge-yellow">📌 待出貨</span>'}</td>
+                    <td>${h.isClosed ? '<span class="badge badge-green">✅ 已出貨</span>' : '<span class="badge badge-blue">📌 待出貨</span>'}</td>
                     <td><strong>${E.escapeHtml(h.sc.dueDate || '待排期')}</strong></td>
                     <td><strong>${E.escapeHtml(getOrderNo(h.sc) + lineTag)}</strong>${h.sc.invoiceNo ? ` <span class="badge badge-blue">${E.escapeHtml(h.sc.invoiceNo)}</span>` : ''}</td>
                     <td>${flowTxt}</td>

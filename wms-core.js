@@ -52,6 +52,7 @@ window._WmsInternal = (function () {
     shipSearchTo: '',
     shipSearchLimit: 80,
     readinessUseScrapRate: false,
+    readinessFilter: 'ALL',   // ALL | GREEN | YELLOW | RED
     reminderCollapsed: false,
     lastMasterSig: '',
     listenersAttached: false,
@@ -388,18 +389,123 @@ window._WmsInternal = (function () {
       .order-line-item-card.light-GREEN { border-left: 4px solid #16a34a; }
       .order-line-item-card.light-CLOSED { border-left: 4px solid #64748b; background: #f8fafc; }
 
-      /* 統一出貨評估分頁卡片 */
+      /* 統一出貨評估分頁：視覺化框格卡片（桌機 3 欄 / 平板與手機 2 欄） */
       .readiness-toolbar {
         display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
-        background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px;
+        background: #f8fafc; border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px;
       }
+      .rd-filter-pill {
+        border: 1.5px solid transparent; border-radius: 999px; padding: 4px 10px;
+        font-size: 0.8rem; font-weight: 700; cursor: pointer; transition: all 0.14s;
+        display: inline-flex; align-items: center; gap: 4px; background: #fff; color: var(--text);
+      }
+      .rd-filter-pill:hover { transform: translateY(-1px); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08); }
+      .rd-filter-pill.is-all { border-color: #cbd5e1; color: #334155; }
+      .rd-filter-pill.is-green { background: #dcfce7; color: #166534; }
+      .rd-filter-pill.is-yellow { background: #fef3c7; color: #92400e; }
+      .rd-filter-pill.is-red { background: #fee2e2; color: #991b1b; }
+      .rd-filter-pill.active { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.22); }
+
+      .readiness-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 14px;
+        width: 100%;
+      }
+      @media (max-width: 1024px) {
+        .readiness-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+      }
+      @media (max-width: 360px) {
+        .readiness-grid { grid-template-columns: 1fr; }
+      }
+      body.mode-mobile .readiness-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+
       .readiness-card {
-        background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 14px;
-        box-shadow: var(--shadow);
+        background: #fff; border: 1px solid var(--border); border-top: 4px solid #cbd5e1;
+        border-radius: 14px; padding: 14px 15px 12px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+        display: flex; flex-direction: column; gap: 9px;
+        cursor: pointer; transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+        position: relative; text-align: left; min-width: 0;
       }
-      .readiness-card.light-GREEN { border-left: 5px solid #16a34a; }
-      .readiness-card.light-YELLOW { border-left: 5px solid #d97706; }
-      .readiness-card.light-RED, .readiness-card.light-ISSUE { border-left: 5px solid #dc2626; }
+      .readiness-card:hover, .readiness-card:focus-visible {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+        border-color: #93c5fd;
+        outline: none;
+      }
+      .readiness-card:active { transform: translateY(0); }
+      .readiness-card.light-GREEN { border-top-color: #16a34a; }
+      .readiness-card.light-YELLOW { border-top-color: #d97706; }
+      .readiness-card.light-RED, .readiness-card.light-ISSUE { border-top-color: #dc2626; }
+
+      .rd-card-top {
+        display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+      }
+      .rd-card-head { min-width: 0; }
+      .rd-card-model {
+        font-size: 1.15rem; font-weight: 800; color: #0f172a; line-height: 1.25;
+        word-break: break-word;
+      }
+      .rd-card-order {
+        display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+        margin-top: 3px; font-size: 0.82rem; font-weight: 700; color: #475569;
+      }
+      .rd-card-specs { margin-top: 4px; }
+      .rd-card-specs .spec-sub { margin-top: 0; gap: 4px; }
+
+      .rd-metrics-row {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+      }
+      .rd-metric-box {
+        background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;
+        padding: 7px 10px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      }
+      .rd-metric-lbl { font-size: 0.72rem; font-weight: 700; color: #64748b; }
+      .rd-metric-val { font-size: 1.22rem; font-weight: 800; color: #0f172a; line-height: 1.2; margin-top: 1px; }
+      .rd-metric-box.is-done { background: #ecfdf5; border-color: #bbf7d0; }
+      .rd-metric-box.is-done .rd-metric-val { color: #166534; }
+      .rd-metric-box.is-todo { background: #eff6ff; border-color: #bfdbfe; }
+      .rd-metric-box.is-todo .rd-metric-val { color: #1d4ed8; }
+      .rd-metric-box.is-short { background: #fef2f2; border-color: #fecaca; }
+      .rd-metric-box.is-short .rd-metric-val { color: #b91c1c; }
+
+      .rd-mini-prog {
+        height: 5px; background: #e2e8f0; border-radius: 999px; overflow: hidden;
+      }
+      .rd-mini-prog-fill {
+        height: 100%; border-radius: 999px; transition: width 0.25s ease;
+      }
+      .rd-mini-prog-fill.light-GREEN { background: #16a34a; }
+      .rd-mini-prog-fill.light-YELLOW { background: #d97706; }
+      .rd-mini-prog-fill.light-RED, .rd-mini-prog-fill.light-ISSUE { background: #dc2626; }
+
+      .rd-card-alert {
+        border-radius: 8px; padding: 6px 9px; font-size: 0.78rem; font-weight: 700; line-height: 1.35;
+        word-break: break-word;
+      }
+      .rd-card-alert.is-red { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+      .rd-card-alert.is-yellow { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+
+      .rd-card-foot {
+        margin-top: auto; padding-top: 8px; border-top: 1px dashed #e2e8f0;
+        display: flex; justify-content: space-between; align-items: center; gap: 6px;
+        font-size: 0.8rem; color: #475569; font-weight: 700;
+      }
+      .rd-card-arrow {
+        color: #94a3b8; font-size: 1rem; font-weight: 800; line-height: 1; transition: transform 0.15s, color 0.15s;
+      }
+      .readiness-card:hover .rd-card-arrow { transform: translateX(3px); color: #2563eb; }
+
+      body.mode-mobile .readiness-card { padding: 10px 10px 9px; gap: 7px; border-radius: 12px; }
+      body.mode-mobile .rd-card-model { font-size: 0.98rem; }
+      body.mode-mobile .rd-card-order { font-size: 0.74rem; }
+      body.mode-mobile .rd-metric-box { padding: 5px 6px; }
+      body.mode-mobile .rd-metric-val { font-size: 1.02rem; }
+      body.mode-mobile .rd-card-foot { font-size: 0.74rem; padding-top: 6px; }
 
       /* 本單用料與進貨批號 (全域跨單 FIFO) 區塊 */
       .mat-trace-box {
@@ -640,6 +746,22 @@ window._WmsInternal = (function () {
       .info-callout { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; border-radius: 8px; padding: 8px 12px; font-size: 0.84rem; margin: 8px 0; }
       .ok-callout { background: #dcfce7; border: 1px solid #86efac; color: #166534; border-radius: 8px; padding: 8px 12px; font-size: 0.85rem; margin: 8px 0; }
       .yellow-callout { background: #fef3c7; border: 1px solid #fcd34d; color: #92400e; border-radius: 8px; padding: 8px 12px; font-size: 0.85rem; margin: 8px 0; }
+
+      /* 批號追溯：正常出貨資訊改採中性藍／綠色調（移除危言聳聽紅框樣式） */
+      #trace-output .wms-trace-calm-box {
+        background: #eff6ff !important;
+        border: 1px solid #93c5fd !important;
+        color: #1e3a8a !important;
+        border-radius: 10px !important;
+      }
+      #trace-output .wms-trace-calm-box * { color: #1e3a8a !important; }
+      #trace-output .wms-trace-calm-node {
+        background: #ecfdf5 !important;
+        border-color: #86efac !important;
+        border-left: 4px solid #16a34a !important;
+        color: #166534 !important;
+      }
+      #trace-output .wms-trace-calm-node * { color: #166534 !important; }
     `;
     document.head.appendChild(style);
   }
