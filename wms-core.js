@@ -749,7 +749,7 @@ window._WmsInternal = (function () {
     const tip = getCalcTipEl();
     if (!hasMathOp(input.value)) { tip.style.display = 'none'; return; }
     const val = evalMathExpr(input.value);
-    tip.textContent = val === null ? '🧮 算式尚未完成...' : `🧮 = ${val}（按 Enter 套用）`;
+    tip.textContent = val === null ? '計算中...' : `= ${val} (Enter)`;
     tip.style.background = val === null ? '#9a3412' : '#1e3a8a';
     const rect = input.getBoundingClientRect();
     tip.style.left = Math.max(8, rect.left) + 'px';
@@ -765,12 +765,12 @@ window._WmsInternal = (function () {
     input.setCustomValidity('');
     if (!raw) return true;
     const val = evalMathExpr(raw);
-    if (val === null) { input.setCustomValidity('請輸入正確數字或算式（例如 9*10）'); return false; }
+    if (val === null) { input.setCustomValidity('請輸入數字或算式'); return false; }
     if (input.dataset.calcMin !== '' && val < Number(input.dataset.calcMin)) {
-      input.value = String(val); input.setCustomValidity(`數值不可小於 ${input.dataset.calcMin}`); return false;
+      input.value = String(val); input.setCustomValidity(`不可小於 ${input.dataset.calcMin}`); return false;
     }
     if (input.dataset.calcMax !== '' && val > Number(input.dataset.calcMax)) {
-      input.value = String(val); input.setCustomValidity(`數值不可大於 ${input.dataset.calcMax}`); return false;
+      input.value = String(val); input.setCustomValidity(`不可大於 ${input.dataset.calcMax}`); return false;
     }
     const nextStr = String(val);
     if (input.value !== nextStr) {
@@ -798,7 +798,7 @@ window._WmsInternal = (function () {
     input.type = 'text';
     input.removeAttribute('min'); input.removeAttribute('max'); input.removeAttribute('step');
     input.autocomplete = 'off';
-    if (!input.title) input.title = '支援算式，如 9*10';
+    if (!input.title) input.title = '可打算式如 9*10';
 
     input.addEventListener('input', () => { input.setCustomValidity(''); showCalcTip(input); });
     input.addEventListener('focus', () => showCalcTip(input));
@@ -903,8 +903,8 @@ window._WmsInternal = (function () {
     let options = Array.isArray(config.options) ? config.options.slice() : [];
     let currentVal = config.value != null ? String(config.value) : '';
     const allowCustom = Boolean(config.allowCustom);
-    const placeholder = config.placeholder || (allowCustom ? '選擇或輸入...' : '🔍 搜尋或選擇...');
-    const emptyHint = config.emptyHint || (allowCustom ? '尚無既有批號，可直接輸入' : '查無符合項目');
+    const placeholder = config.placeholder || (allowCustom ? '選擇或輸入' : '🔍 搜尋...');
+    const emptyHint = config.emptyHint || (allowCustom ? '直接輸入批號' : '查無項目');
     const onChange = typeof config.onChange === 'function' ? config.onChange : null;
 
     container.innerHTML = `
@@ -942,7 +942,7 @@ window._WmsInternal = (function () {
       matchedCache = options.filter(o => matchMultiKeywords(o.searchText || `${o.value} ${o.label || ''} ${o.sub || ''} ${o.badge || ''} ${o.display || ''}`, filterText));
       hlIndex = -1;
       if (matchedCache.length === 0) {
-        const msg = filterText ? (allowCustom ? `使用輸入值「${E.escapeHtml(filterText)}」` : `查無「${E.escapeHtml(filterText)}」`) : E.escapeHtml(emptyHint);
+        const msg = filterText ? (allowCustom ? `使用「${E.escapeHtml(filterText)}」` : `查無「${E.escapeHtml(filterText)}」`) : E.escapeHtml(emptyHint);
         menu.innerHTML = `<div class="wms-combo-empty">${msg}</div>`;
       } else {
         menu.innerHTML = matchedCache.slice(0, 80).map((o, idx) => `
@@ -1023,7 +1023,7 @@ window._WmsInternal = (function () {
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'input wms-combo-input';
-    input.placeholder = '🔍 搜尋型號、圖號、料號...';
+    input.placeholder = '🔍 搜尋型號/圖號/料號';
     input.autocomplete = 'off';
     if (wasRequired) input.required = true;
 
@@ -1156,7 +1156,7 @@ window._WmsInternal = (function () {
   }
 
   function formatCountdownBadge(ymd, isClosed = false, isIssue = false) {
-    if (isIssue) return `<span class="badge badge-red">⚠️ 異常暫停</span>`;
+    if (isIssue) return `<span class="badge badge-red">⚠️ 異常</span>`;
     if (isClosed) return `<span class="badge badge-raw">✅ 已出貨</span>`;
     const diff = diffDaysFromToday(ymd);
     if (diff === null) return `<span class="badge badge-raw">待排期</span>`;
@@ -1300,15 +1300,14 @@ window._WmsInternal = (function () {
           .slice(0, 3)
           .map(l => `${l.lotNo}(餘${l.qty})`);
         warnings.push(
-          `• ${ch.itemCode} [${ch.lotNo}]（${locTxt}）：現餘 ${avail}，${actionLabel} ${q} 後將變成負數 ${after}` +
-          (posOthers.length ? `\n  👉 同庫別可用正批號：${posOthers.join('、')}` : '')
+          `• ${ch.itemCode} [${ch.lotNo}] 剩 ${avail}，扣 ${q} 變 ${after}` +
+          (posOthers.length ? `\n  👉 可改選：${posOthers.join('、')}` : '')
         );
       }
     });
     if (warnings.length === 0) return true;
     return confirm(
-      `⚠️ 負數批號防呆提醒（避免扣錯批號產生負帳）：\n\n${warnings.join('\n')}\n\n` +
-      `建議先按「取消」改選上方有正餘量的批號或拆批處理。\n若確認要強制${actionLabel}並產生負數批號，請按「確定」繼續。`
+      `⚠️ 數量不足：\n${warnings.join('\n')}\n\n仍要強制${actionLabel}？`
     );
   }
 
@@ -1358,7 +1357,7 @@ window._WmsInternal = (function () {
     return '';
   }
 
-  function openReasonModal({ title, message, warningHtml = '', placeholder = '請輸入原因（必填）', confirmText = '確認送出' }) {
+  function openReasonModal({ title, message, warningHtml = '', placeholder = '輸入原因', confirmText = '確定' }) {
     return new Promise(resolve => {
       const wrap = document.createElement('div');
       wrap.className = 'wms-modal-backdrop';
@@ -1380,7 +1379,7 @@ window._WmsInternal = (function () {
       wrap.querySelector('#wms-modal-cancel').addEventListener('click', () => close(null));
       wrap.querySelector('#wms-modal-ok').addEventListener('click', () => {
         const val = input.value.trim();
-        if (!val) { E.showToast('請務必填寫原因', 'error'); input.focus(); return; }
+        if (!val) { E.showToast('請填原因', 'error'); input.focus(); return; }
         close(val);
       });
     });
@@ -1444,7 +1443,7 @@ window._WmsInternal = (function () {
     }
 
     ensureFirebaseRefs();
-    if (!S.db) throw new Error('尚未連線至 Firebase 資料庫');
+    if (!S.db) throw new Error('資料庫未連線');
     await S.db.ref('/').update(updates);
   }
 
@@ -1497,7 +1496,7 @@ window._WmsInternal = (function () {
 
     const buildBadge = (label, info) => {
       if (!info || !info.lastRunAt) {
-        return `<span class="sync-pill" title="尚未收到自動排程回報">${label} 待同步</span>`;
+        return `<span class="sync-pill" title="尚未同步">${label} 待同步</span>`;
       }
       const ageHrs = (nowMs - Number(info.lastRunAt)) / 3600000;
       const isStale = ageHrs > SYNC_STALE_HOURS;
@@ -1507,10 +1506,10 @@ window._WmsInternal = (function () {
       let cls = 'ok', ico = '✅', tipExtra = '';
       if (hasWarn) {
         cls = 'err'; ico = '⚠️';
-        tipExtra = `（有檔案未讀取：${(info.failedFiles || []).join(', ')}）`;
+        tipExtra = `（未讀取：${(info.failedFiles || []).join(', ')}）`;
       } else if (isStale) {
         cls = 'warn'; ico = '🟠';
-        tipExtra = `（已超過 ${Math.floor(ageHrs)} 小時未更新，請確認排程電腦是否開機）`;
+        tipExtra = `（逾 ${Math.floor(ageHrs)}h 未更新）`;
       }
       const title = `${label}最後同步：${info.lastRunStr || '--'}${tipExtra}`;
       return `<span class="sync-pill ${cls}" title="${E.escapeHtml(title)}">${label} ${E.escapeHtml(shortTime)} ${ico}</span>`;
@@ -1842,7 +1841,7 @@ window._WmsInternal = (function () {
       if (kw && rows.length > 0 && visibleCount === 0) {
         const trEmpty = document.createElement('tr');
         trEmpty.className = 'smart-empty-row';
-        trEmpty.innerHTML = `<td colspan="8" class="empty-state">查無符合「${E.escapeHtml(kw)}」的型號、圖號、料號或批號</td>`;
+        trEmpty.innerHTML = `<td colspan="8" class="empty-state">找不到「${E.escapeHtml(kw)}」</td>`;
         tbody.appendChild(trEmpty);
       }
     } finally {
@@ -1861,7 +1860,7 @@ window._WmsInternal = (function () {
       return td0 && !td0.classList.contains('empty-state') && td0.colSpan <= 1;
     });
 
-    if (rows.length === 0) return E.showToast('目前篩選結果沒有可匯出的庫存資料', 'error');
+    if (rows.length === 0) return E.showToast('無資料可匯出', 'error');
 
     const esc = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
     const headers = ['型號', '品名', '圖號', '料號', '類別', '庫房帳', '現場帳', '全廠合計', '安全庫存', '批號餘量'];
@@ -1891,7 +1890,7 @@ window._WmsInternal = (function () {
     a.href = URL.createObjectURL(blob);
     a.download = `即時庫存總表_${localTodayStr(0)}.csv`;
     a.click();
-    E.showToast(`已匯出 ${rows.length} 筆目前篩選的庫存資料`, 'success');
+    E.showToast(`已匯出 ${rows.length} 筆`, 'success');
   }
 
   function initSmartInventorySearch() {
@@ -1950,3 +1949,4 @@ window._WmsInternal = (function () {
     enhanceAndFilterInventoryTable, initSmartInventorySearch
   };
 })();
+Refactoring legacy warehouse management localization strings
