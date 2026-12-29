@@ -1949,4 +1949,3 @@ window._WmsInternal = (function () {
     enhanceAndFilterInventoryTable, initSmartInventorySearch
   };
 })();
-Refactoring legacy warehouse management localization strings
