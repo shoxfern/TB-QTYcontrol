@@ -125,22 +125,20 @@
           return da.localeCompare(db) || (Number(a.priority || 50) - Number(b.priority || 50)) || String(a.schedId).localeCompare(String(b.schedId));
         });
 
-      const cntGreen = openScheds.filter(s => getScheduleLightInfo(s, allocMap).light === 'GREEN').length;
-      const cntYellow = openScheds.filter(s => getScheduleLightInfo(s, allocMap).light === 'YELLOW').length;
+      const cntGreen = openScheds.filter(s => ['GREEN', 'YELLOW'].includes(getScheduleLightInfo(s, allocMap).light)).length;
       const cntRed = openScheds.filter(s => ['RED', 'ISSUE'].includes(getScheduleLightInfo(s, allocMap).light)).length;
 
       const lightBadgeMap = {
         GREEN: `<span class="badge badge-green">🟢 足夠</span>`,
-        YELLOW: `<span class="badge badge-yellow">🟡 風險</span>`,
+        YELLOW: `<span class="badge badge-yellow">🟡 趕工</span>`,
         RED: `<span class="badge badge-red">🔴 缺料</span>`,
         ISSUE: `<span class="badge badge-red">⚠️ 異常</span>`
       };
 
-      const activeFilter = CState.readinessFilter || 'ALL';
+      const activeFilter = (CState.readinessFilter === 'GREEN' || CState.readinessFilter === 'RED') ? CState.readinessFilter : 'ALL';
       const filteredScheds = openScheds.filter(sc => {
         const l = getScheduleLightInfo(sc, allocMap).light;
-        if (activeFilter === 'GREEN') return l === 'GREEN';
-        if (activeFilter === 'YELLOW') return l === 'YELLOW';
+        if (activeFilter === 'GREEN') return l === 'GREEN' || l === 'YELLOW';
         if (activeFilter === 'RED') return l === 'RED' || l === 'ISSUE';
         return true;
       });
@@ -148,10 +146,8 @@
       const toolbarHtml = `
         <div class="readiness-toolbar">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:0.86rem;">
-            <strong>備料評估</strong>
             <button type="button" class="rd-filter-pill is-all ${activeFilter === 'ALL' ? 'active' : ''}" data-rd-filter="ALL">全部 ${openScheds.length}</button>
             <button type="button" class="rd-filter-pill is-green ${activeFilter === 'GREEN' ? 'active' : ''}" data-rd-filter="GREEN">🟢 足夠 ${cntGreen}</button>
-            <button type="button" class="rd-filter-pill is-yellow ${activeFilter === 'YELLOW' ? 'active' : ''}" data-rd-filter="YELLOW">🟡 風險 ${cntYellow}</button>
             <button type="button" class="rd-filter-pill is-red ${activeFilter === 'RED' ? 'active' : ''}" data-rd-filter="RED">🔴 缺料/異常 ${cntRed}</button>
           </div>
           <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.83rem; font-weight:700; cursor:pointer;">
@@ -166,39 +162,38 @@
         const cardsHtml = filteredScheds.map(sc => {
           const info = getScheduleLightInfo(sc, allocMap);
           const pack = getOrderMaterialPack(sc, allocMap);
-          const it = S.items && S.items[sc.itemCode];
           const qty = E.roundQty(Number(sc.qty) || 0);
           const shipped = E.roundQty(Number(sc.shippedQty) || 0);
           const rem = E.roundQty(Math.max(0, qty - shipped));
           const needProd = E.roundQty(Number(pack.needProduce) || 0);
           const readyPct = rem > 0 ? Math.max(0, Math.min(100, Math.round(((rem - needProd) / rem) * 100))) : 100;
           const lineTag = sc.poLine ? `#${sc.poLine}` : '';
-          const specHtml = formatItemSpecHtml(it || { drawingNo: sc.drawingNo, partNo: sc.partNo });
           const todoCls = (info.light === 'RED' || info.light === 'ISSUE') ? 'is-short' : (needProd <= 0.0001 ? 'is-done' : 'is-todo');
 
           return `
-            <div class="readiness-card light-${info.light}" role="button" tabindex="0" data-rd-detail="${E.escapeHtml(sc.schedId)}" title="點擊查看訂單與用料詳情">
+            <div class="readiness-card light-${info.light}" role="button" tabindex="0" data-rd-detail="${E.escapeHtml(sc.schedId)}" title="點擊查看訂單詳情">
               <div class="rd-card-top">
-                ${lightBadgeMap[info.light] || ''}
-                ${formatCountdownBadge(sc.dueDate, false, info.light === 'ISSUE')}
-              </div>
-
-              <div class="rd-card-head">
-                <div class="rd-card-model">${E.escapeHtml(sc.itemCode)}</div>
-                <div class="rd-card-order">
-                  <span>${E.escapeHtml(getOrderNo(sc) + lineTag)}</span>
-                  ${sc.invoiceNo ? `<span class="badge badge-blue">${E.escapeHtml(sc.invoiceNo)}</span>` : ''}
+                <div class="rd-card-top-left">
+                  ${lightBadgeMap[info.light] || ''}
+                  <div class="rd-card-model">${E.escapeHtml(sc.itemCode)}</div>
+                  <div class="rd-card-order">
+                    <span>${E.escapeHtml(getOrderNo(sc) + lineTag)}</span>
+                    ${sc.invoiceNo ? `<span class="badge badge-blue">${E.escapeHtml(sc.invoiceNo)}</span>` : ''}
+                  </div>
                 </div>
-                ${specHtml ? `<div class="rd-card-specs">${specHtml}</div>` : ''}
+                <div class="rd-card-top-right">
+                  <div class="rd-card-date">${E.escapeHtml(sc.dueDate || '待排期')}</div>
+                  ${formatCountdownBadge(sc.dueDate, false, info.light === 'ISSUE')}
+                </div>
               </div>
 
               <div class="rd-metrics-row">
                 <div class="rd-metric-box">
-                  <span class="rd-metric-lbl">待出</span>
+                  <span class="rd-metric-lbl">出貨數</span>
                   <span class="rd-metric-val">${rem}</span>
                 </div>
                 <div class="rd-metric-box ${todoCls}">
-                  <span class="rd-metric-lbl">待做</span>
+                  <span class="rd-metric-lbl">需做</span>
                   <span class="rd-metric-val">${needProd}</span>
                 </div>
               </div>
@@ -208,11 +203,6 @@
               </div>
 
               ${info.shortageText ? `<div class="rd-card-alert ${info.light === 'YELLOW' ? 'is-yellow' : 'is-red'}">${info.light === 'YELLOW' ? '⚠️' : '🚨'} ${E.escapeHtml(info.shortageText)}</div>` : ''}
-
-              <div class="rd-card-foot">
-                <span>📅 ${E.escapeHtml(sc.dueDate || '待排期')}</span>
-                <span class="rd-card-arrow">›</span>
-              </div>
             </div>`;
         }).join('');
 

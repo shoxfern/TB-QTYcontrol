@@ -443,19 +443,26 @@ window._WmsInternal = (function () {
       .readiness-card.light-RED, .readiness-card.light-ISSUE { border-top-color: #dc2626; }
 
       .rd-card-top {
-        display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
+        display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
       }
-      .rd-card-head { min-width: 0; }
+      .rd-card-top-left {
+        display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; flex: 1 1 auto;
+      }
+      .rd-card-top-right {
+        display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 0 auto; text-align: right;
+      }
+      .rd-card-date {
+        font-size: 1.12rem; font-weight: 800; color: #0f172a; line-height: 1.15;
+        letter-spacing: -0.01em; white-space: nowrap;
+      }
       .rd-card-model {
-        font-size: 1.15rem; font-weight: 800; color: #0f172a; line-height: 1.25;
-        word-break: break-word;
+        font-size: 1.2rem; font-weight: 800; color: #0f172a; line-height: 1.2;
+        word-break: break-word; margin-top: 2px;
       }
       .rd-card-order {
         display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
-        margin-top: 3px; font-size: 0.82rem; font-weight: 700; color: #475569;
+        font-size: 0.8rem; font-weight: 700; color: #475569;
       }
-      .rd-card-specs { margin-top: 4px; }
-      .rd-card-specs .spec-sub { margin-top: 0; gap: 4px; }
 
       .rd-metrics-row {
         display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
@@ -501,11 +508,11 @@ window._WmsInternal = (function () {
       .readiness-card:hover .rd-card-arrow { transform: translateX(3px); color: #2563eb; }
 
       body.mode-mobile .readiness-card { padding: 10px 10px 9px; gap: 7px; border-radius: 12px; }
+      body.mode-mobile .rd-card-date { font-size: 0.9rem; }
       body.mode-mobile .rd-card-model { font-size: 0.98rem; }
-      body.mode-mobile .rd-card-order { font-size: 0.74rem; }
+      body.mode-mobile .rd-card-order { font-size: 0.72rem; }
       body.mode-mobile .rd-metric-box { padding: 5px 6px; }
       body.mode-mobile .rd-metric-val { font-size: 1.02rem; }
-      body.mode-mobile .rd-card-foot { font-size: 0.74rem; padding-top: 6px; }
 
       /* 本單用料與進貨批號 (全域跨單 FIFO) 區塊 */
       .mat-trace-box {
@@ -1994,7 +2001,9 @@ window._WmsInternal = (function () {
       const { wipColIdx, totalColIdx, statusColIdx, visibleCols } = cleanupInventoryTableLayout();
       tbody.querySelectorAll('tr.smart-empty-row').forEach(el => el.remove());
 
-      const kw = CState.invSmartSearch.trim();
+      const rawKw = CState.invSmartSearch.trim();
+      const searchAllCols = /^[%％]/.test(rawKw);
+      const kw = searchAllCols ? rawKw.replace(/^[%％]+/, '').trim() : rawKw;
       const rows = Array.from(tbody.querySelectorAll('tr'));
       const dataEntries = [];
       let visibleCount = 0;
@@ -2031,16 +2040,23 @@ window._WmsInternal = (function () {
           td0.insertAdjacentHTML('beforeend', formatItemSpecHtml(it));
         }
 
-        const haystack = [
-          code,
-          it ? (it.name || '') : '',
-          it ? (it.drawingNo || '') : '',
-          it ? (it.partNo || '') : '',
-          it ? (it.note || '') : '',
-          tr.textContent || ''
-        ].join(' ');
-
-        const matched = !kw || matchMultiKeywords(haystack, kw);
+        let matched = true;
+        if (kw) {
+          if (searchAllCols) {
+            const haystack = [
+              code,
+              it ? (it.name || '') : '',
+              it ? (it.drawingNo || '') : '',
+              it ? (it.partNo || '') : '',
+              it ? (it.note || '') : '',
+              tr.textContent || ''
+            ].join(' ');
+            matched = matchMultiKeywords(haystack, kw);
+          } else {
+            // 預設只查第一欄型號相似值
+            matched = matchMultiKeywords(code, kw);
+          }
+        }
         tr.style.display = matched ? '' : 'none';
         if (matched) visibleCount++;
         const rank = matched ? (kw ? scorePrimaryMatch(code, kw) : 0) : 99;
@@ -2058,7 +2074,8 @@ window._WmsInternal = (function () {
       if (kw && rows.length > 0 && visibleCount === 0) {
         const trEmpty = document.createElement('tr');
         trEmpty.className = 'smart-empty-row';
-        trEmpty.innerHTML = `<td colspan="${visibleCols}" class="empty-state">找不到「${E.escapeHtml(kw)}」</td>`;
+        const hint = searchAllCols ? '' : '（開頭加 % 可查料號/圖號/批號）';
+        trEmpty.innerHTML = `<td colspan="${visibleCols}" class="empty-state">找不到「${E.escapeHtml(kw)}」${hint}</td>`;
         tbody.appendChild(trEmpty);
       }
     } finally {
@@ -2115,6 +2132,9 @@ window._WmsInternal = (function () {
     const rawInp = document.getElementById('inv-search');
     if (rawInp) rawInp.value = '';
 
+    if (smartInp) {
+      smartInp.placeholder = '🔍 查型號（開頭加 % 可查料號/圖號/批號）';
+    }
     if (smartInp && smartInp.dataset.bound !== '1') {
       smartInp.dataset.bound = '1';
       smartInp.value = CState.invSmartSearch;
