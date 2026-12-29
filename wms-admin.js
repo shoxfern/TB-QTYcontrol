@@ -1,3 +1,4 @@
+
 /**
  * 現場物料與多階製程管理系統 - 模組 3/3：現場登錄、流水帳、BOM、主控台修復與生命週期 (wms-admin.js)
  * ----------------------------------------------------------------------
@@ -50,10 +51,10 @@ window.AppConsole = (function () {
     const managed = isWhExcelManagedItem(itemCode);
     if (managed) {
       warnEl.className = 'warn-callout';
-      warnEl.innerHTML = `🚨 <strong>此型號（${E.escapeHtml(itemCode)}）已由 NAS「TB庫房帳」每日自動同步託管</strong>：建議直接修改 NAS 庫房 Excel 扣帳（或改選「🏭 現場帳」），避免與排程重複扣帳！`;
+      warnEl.innerHTML = `🚨 <strong>${E.escapeHtml(itemCode)} 由 Excel 同步</strong>，請改 Excel 或選「現場帳」。`;
     } else {
       warnEl.className = 'yellow-callout';
-      warnEl.innerHTML = `⚠️ <strong>庫房同步提醒</strong>：若此型號已接上 NAS「TB庫房帳」自動同步，請直接改 NAS 庫房 Excel，避免與網頁重複扣帳。`;
+      warnEl.innerHTML = `⚠️ Excel 同步品請直接改 Excel，避免重複扣。`;
     }
   }
 
@@ -61,30 +62,30 @@ window.AppConsole = (function () {
     const mount = document.getElementById('console-field-mount');
     if (!mount) return;
     if (!S.auth.isAuthorized) {
-      mount.innerHTML = `<div class="empty-state">請先登入主控台帳號後再操作現場登錄。</div>`;
+      mount.innerHTML = `<div class="empty-state">請先登入。</div>`;
       return;
     }
 
     const modes = [
-      { id: 'INBOUND', ico: '📥', label: '進貨入庫' },
-      { id: 'TRANSFER', ico: '🔄', label: '庫房/現場調撥' },
-      { id: 'WORKLOG', ico: '⚙️', label: '生產報工' },
-      { id: 'OUTBOUND', ico: '🚚', label: '出貨扣帳' },
+      { id: 'INBOUND', ico: '📥', label: '進貨' },
+      { id: 'TRANSFER', ico: '🔄', label: '調撥' },
+      { id: 'WORKLOG', ico: '⚙️', label: '報工' },
+      { id: 'OUTBOUND', ico: '🚚', label: '出貨' },
       { id: 'SCRAP', ico: '🗑️', label: '報廢' },
-      { id: 'ADJUST', ico: '⚖️', label: '盤點調整' }
+      { id: 'ADJUST', ico: '⚖️', label: '盤點' }
     ];
 
     const replaceBanner = CState.replacesTxId ? `
       <div class="replace-banner">
-        <div><strong>🔁 更正重開模式</strong>：已自動帶入原單 <code>${E.escapeHtml(CState.replacesTxId)}</code> 欄位，修正後送出即可關聯取代</div>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-replace">取消關聯</button>
+        <div><strong>🔁 重開</strong> 原單 <code>${E.escapeHtml(CState.replacesTxId)}</code></div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-replace">取消</button>
       </div>` : '';
 
     mount.innerHTML = `
       <div class="panel-header">
-        <h2>⚡ 現場作業登錄</h2>
+        <h2>⚡ 現場登錄</h2>
         <div class="panel-actions">
-          <button type="button" class="btn btn-outline btn-sm" id="btn-field-excel">📥 Excel 批次導入出貨</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-field-excel">📥 匯入 Excel</button>
         </div>
       </div>
       ${replaceBanner}
@@ -135,30 +136,30 @@ window.AppConsole = (function () {
           <div>
             <label>入庫位置</label>
             <select id="fi-loc" class="input" data-no-search="1">
-              <option value="WH" ${initLoc === 'WH' ? 'selected' : ''}>🏬 庫房帳（預設）</option>
-              <option value="FLOOR" ${initLoc === 'FLOOR' ? 'selected' : ''}>🏭 現場帳（直接進現場）</option>
+              <option value="WH" ${initLoc === 'WH' ? 'selected' : ''}>🏬 庫房帳</option>
+              <option value="FLOOR" ${initLoc === 'FLOOR' ? 'selected' : ''}>🏭 現場帳</option>
             </select>
           </div>
         </div>
         <div class="form-row">
-          <label>進貨料號／型號</label>
+          <label>型號</label>
           <select id="fi-item" class="input" required>${buildItemOptionsHtml(null, initItem, 'DUAL')}</select>
         </div>
         <div class="form-row-2">
-          <div><label>進貨批號 / 送貨單號</label><div id="fi-lot-slot"></div></div>
-          <div><label>良品數量（支援算式如 9*10）</label><input type="number" id="fi-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required /></div>
+          <div><label>批號 / 單號</label><div id="fi-lot-slot"></div></div>
+          <div><label>數量（可打算式）</label><input type="number" id="fi-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required /></div>
         </div>
         <div class="form-row-2">
-          <div><label>廠商 / 來源（選填）</label><input type="text" id="fi-supplier" class="input" placeholder="如：訓豐、金展..." /></div>
+          <div><label>廠商（選填）</label><input type="text" id="fi-supplier" class="input" placeholder="如：訓豐、金展..." /></div>
           <div><label>備註（選填）</label><input type="text" id="fi-note" class="input" placeholder="選填" /></div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">✅ 確認進貨入庫</button>
+        <button type="submit" class="btn btn-primary btn-block">✅ 送出</button>
       </form>`;
 
     const itemSel = card.querySelector('#fi-item');
     const locSel = card.querySelector('#fi-loc');
     const lotCombo = mountSearchCombo(card.querySelector('#fi-lot-slot'), {
-      allowCustom: true, required: true, value: initLot, placeholder: '輸入送貨單號或選擇既有批號',
+      allowCustom: true, required: true, value: initLot, placeholder: '批號',
       options: getSmartLotOptions(itemSel.value, locSel.value, true)
     });
     const refreshLots = () => lotCombo.setOptions(getSmartLotOptions(itemSel.value, locSel.value, true));
@@ -171,7 +172,7 @@ window.AppConsole = (function () {
       const itemCode = itemSel.value;
       const qty = E.roundQty(parseNumOrExpr(card.querySelector('#fi-qty').value, 0));
       const lotNo = lotCombo.getValue();
-      if (!itemCode || !lotNo || qty <= 0) return E.showToast('請完整填寫型號、批號與正數數量', 'error');
+      if (!itemCode || !lotNo || qty <= 0) return E.showToast('請填型號、批號與數量', 'error');
 
       const ts = serverNow(), txId = genId('IN'), logId = genId('LOG'), qId = genId('Q');
       const tx = {
@@ -213,20 +214,20 @@ window.AppConsole = (function () {
         <h3 style="margin-top:0;">🔄 庫房 / 現場調撥</h3>
         <div class="transfer-dir-grid">
           <button type="button" class="dir-card-btn ${dir === 'WH_TO_FLOOR' ? 'active' : ''}" data-tdir="WH_TO_FLOOR">
-            <strong>🏬 庫房 ➔ 🏭 現場領料</strong>
-            <span>從庫房領出至現場備用或加工</span>
+            <strong>🏬 庫房 ➔ 🏭 現場</strong>
+            <span>領料</span>
           </button>
           <button type="button" class="dir-card-btn ${dir === 'FLOOR_TO_WH' ? 'active' : ''}" data-tdir="FLOOR_TO_WH">
-            <strong>🏭 現場 ➔ 🏬 成品交庫房</strong>
-            <span>現場完工後移交庫房等待出貨</span>
+            <strong>🏭 現場 ➔ 🏬 庫房</strong>
+            <span>繳庫</span>
           </button>
         </div>
         <div class="form-row-2">
           <div><label>調撥日期</label><input type="date" id="ft-date" class="input" value="${E.escapeHtml(initDate)}" required /></div>
           <div>
-            <label>關聯排程（交庫房選填）</label>
+            <label>訂單（選填）</label>
             <select id="ft-sched" class="input">
-              <option value="">-- 不綁定訂單（一般調撥／備庫） --</option>
+              <option value="">-- 不綁訂單 --</option>
               ${openScheds.map(sc => `<option value="${E.escapeHtml(sc.schedId)}" ${sc.schedId === initSched ? 'selected' : ''}>${E.escapeHtml(getOrderNo(sc) + (sc.poLine ? '#' + sc.poLine : '') + ' — ' + sc.itemCode + ' × ' + sc.qty + ' (' + (sc.dueDate || '待排期') + ')')}</option>`).join('')}
             </select>
           </div>
@@ -238,12 +239,12 @@ window.AppConsole = (function () {
         <div class="form-row-2">
           <div><label>來源批號</label><div id="ft-lot-slot"></div></div>
           <div>
-            <div class="qty-label-row"><label>調撥數量</label><button type="button" class="qty-fill-btn" id="btn-ft-fill-all">帶入該批全部</button></div>
+            <div class="qty-label-row"><label>調撥數量</label><button type="button" class="qty-fill-btn" id="btn-ft-fill-all">全帶</button></div>
             <input type="number" id="ft-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required />
           </div>
         </div>
         <div class="form-row"><label>備註（選填）</label><input type="text" id="ft-note" class="input" placeholder="選填" /></div>
-        <button type="submit" class="btn btn-primary btn-block">🔄 確認調撥</button>
+        <button type="submit" class="btn btn-primary btn-block">🔄 送出</button>
       </form>`;
 
     const itemSel = card.querySelector('#ft-item');
@@ -252,7 +253,7 @@ window.AppConsole = (function () {
     const getSourceLoc = () => dir === 'WH_TO_FLOOR' ? 'WH' : 'FLOOR';
 
     const lotCombo = mountSearchCombo(card.querySelector('#ft-lot-slot'), {
-      allowCustom: true, required: true, value: (draft && draft.lotNo) || '', placeholder: '選擇來源批號',
+      allowCustom: true, required: true, value: (draft && draft.lotNo) || '', placeholder: '來源批號',
       options: getSmartLotOptions(itemSel.value, getSourceLoc(), true)
     });
 
@@ -289,7 +290,7 @@ window.AppConsole = (function () {
       const map = getSourceLoc() === 'WH' ? (S.computed.whLots || {}) : (S.computed.lots || {});
       const avail = E.roundQty(map[`${itemSel.value}||${lot}`] || 0);
       if (avail > 0) qtyInp.value = String(avail);
-      else E.showToast('該批號目前來源庫別無正餘量', 'error');
+      else E.showToast('此批無餘量', 'error');
     });
 
     card.querySelector('#form-transfer').addEventListener('submit', async e => {
@@ -297,7 +298,7 @@ window.AppConsole = (function () {
       if (!resolveAllCalcInputs(card)) return;
       const itemCode = itemSel.value, lotNo = lotCombo.getValue();
       const qty = E.roundQty(parseNumOrExpr(qtyInp.value, 0));
-      if (!itemCode || !lotNo || qty <= 0) return E.showToast('請填妥型號、批號與數量', 'error');
+      if (!itemCode || !lotNo || qty <= 0) return E.showToast('請填型號、批號與數量', 'error');
 
       if (!confirmNegativeLotGuard([{ itemCode, lotNo, location: getSourceLoc(), deductQty: qty }], '調撥')) return;
 
@@ -337,7 +338,7 @@ window.AppConsole = (function () {
       .sort();
 
     if (bomItems.length === 0) {
-      card.innerHTML = `<div class="empty-state">尚未建立任何製程 BOM，請先至「🧩 製程 BOM」建立配方後即可進行生產報工。</div>`;
+      card.innerHTML = `<div class="empty-state">尚無 BOM，請先新增。</div>`;
       return;
     }
 
@@ -356,11 +357,11 @@ window.AppConsole = (function () {
 
     card.innerHTML = `
       <form id="form-worklog">
-        <h3 style="margin-top:0;">⚙️ 生產報工（自動扣料＋批號下拉挑選與負批號防呆）</h3>
+        <h3 style="margin-top:0;">⚙️ 生產報工</h3>
         <div class="form-row-2">
           <div><label>報工日期</label><input type="date" id="fw-date" class="input" value="${E.escapeHtml(initDate)}" required /></div>
           <div>
-            <label>生產目標品項（已建 BOM）</label>
+            <label>生產品項</label>
             <select id="fw-item" class="input" required>
               ${bomItems.map(c => `<option value="${E.escapeHtml(c)}" ${c === initTarget ? 'selected' : ''}>${E.escapeHtml(c)}${S.items[c] && S.items[c].name && S.items[c].name !== c ? ' — ' + E.escapeHtml(S.items[c].name) : ''}</option>`).join('')}
             </select>
@@ -369,19 +370,19 @@ window.AppConsole = (function () {
         <div class="form-row-2">
           <div><label>製程站別</label><select id="fw-step" class="input" data-no-search="1"></select></div>
           <div>
-            <label>完工去向（末站生效）</label>
+            <label>完工入庫</label>
             <select id="fw-dest" class="input" data-no-search="1">
-              <option value="FLOOR" ${initDest === 'FLOOR' ? 'selected' : ''}>🏭 留在現場帳</option>
-              <option value="WH" ${initDest === 'WH' ? 'selected' : ''}>🏬 直接入庫房帳</option>
+              <option value="FLOOR" ${initDest === 'FLOOR' ? 'selected' : ''}>🏭 現場帳</option>
+              <option value="WH" ${initDest === 'WH' ? 'selected' : ''}>🏬 庫房帳</option>
             </select>
           </div>
         </div>
         <div class="form-row-2">
           <div><label>產出批號</label><input type="text" id="fw-lot" class="input" value="${E.escapeHtml(initLot)}" required /></div>
           <div>
-            <label>關聯排程（選填）</label>
+            <label>訂單（選填）</label>
             <select id="fw-sched" class="input">
-              <option value="">-- 不綁定訂單 --</option>
+              <option value="">-- 不綁訂單 --</option>
               ${openScheds.map(sc => `<option value="${E.escapeHtml(sc.schedId)}" ${draft && draft.schedId === sc.schedId ? 'selected' : ''}>${E.escapeHtml(getOrderNo(sc) + (sc.poLine ? '#' + sc.poLine : '') + ' — ' + sc.itemCode + ' × ' + sc.qty)}</option>`).join('')}
             </select>
           </div>
@@ -393,7 +394,7 @@ window.AppConsole = (function () {
         </div>
         <div id="fw-mat-alloc-area" style="margin:10px 0;"></div>
         <div class="form-row"><label>備註（選填）</label><input type="text" id="fw-note" class="input" placeholder="選填" /></div>
-        <button type="submit" class="btn btn-primary btn-block">⚙️ 送出報工並扣料</button>
+        <button type="submit" class="btn btn-primary btn-block">⚙️ 送出</button>
       </form>`;
 
     const itemSel = card.querySelector('#fw-item');
@@ -413,7 +414,7 @@ window.AppConsole = (function () {
         <input type="number" class="input fw-c-qty" step="0.0001" min="0" value="${initQtyVal}" />
         <button type="button" class="btn btn-outline btn-sm btn-fw-del-row" title="刪除此批">✕</button>`;
       mountSearchCombo(rowEl.querySelector('.fw-lot-slot'), {
-        allowCustom: true, value: initLotVal, placeholder: '選擇或輸入原料批號',
+        allowCustom: true, value: initLotVal, placeholder: '原料批號',
         options: getSmartLotOptions(matCode, 'FLOOR', true)
       });
       rowEl.querySelector('.btn-fw-del-row').addEventListener('click', () => rowEl.remove());
@@ -429,7 +430,7 @@ window.AppConsole = (function () {
       const totalRun = E.roundQty(parseNumOrExpr(goodInp.value, 0) + parseNumOrExpr(scrapInp.value, 0) + parseNumOrExpr(reworkInp.value, 0));
       const inputs = st.inputs || [];
       if (inputs.length === 0) {
-        matArea.innerHTML = `<div class="info-callout">此站別無需額外領用底層原料（僅推進站間 WIP）。</div>`;
+        matArea.innerHTML = `<div class="info-callout">本站免領料。</div>`;
         return;
       }
 
@@ -445,7 +446,7 @@ window.AppConsole = (function () {
         cardEl.innerHTML = `
           <div class="mat-alloc-head">
             <div><strong>消耗原料：${E.escapeHtml(inp.itemCode)}</strong> <span class="badge badge-blue">應扣 ${reqQty}（單位 ${inp.qtyPerUnit}）</span></div>
-            <button type="button" class="btn btn-outline btn-sm btn-fw-add-split">＋ 新增分攤批號</button>
+            <button type="button" class="btn btn-outline btn-sm btn-fw-add-split">＋ 分攤批號</button>
           </div>
           <div class="fw-splits-box"></div>`;
 
@@ -482,7 +483,7 @@ window.AppConsole = (function () {
       const goodQty = E.roundQty(parseNumOrExpr(goodInp.value, 0));
       const scrapQty = E.roundQty(parseNumOrExpr(scrapInp.value, 0));
       const reworkQty = E.roundQty(parseNumOrExpr(reworkInp.value, 0));
-      if (goodQty + scrapQty + reworkQty <= 0) return E.showToast('良品、報廢或重工總數需大於 0', 'error');
+      if (goodQty + scrapQty + reworkQty <= 0) return E.showToast('總數需大於 0', 'error');
 
       const consumedLots = [];
       matArea.querySelectorAll('.mat-alloc-card').forEach(cEl => {
@@ -546,22 +547,22 @@ window.AppConsole = (function () {
 
     card.innerHTML = `
       <form id="form-outbound">
-        <h3 style="margin-top:0;">🚚 出貨扣帳（自動更新排程＋結案鎖存用料快照）</h3>
+        <h3 style="margin-top:0;">🚚 出貨扣帳</h3>
         <div class="form-row-2">
           <div><label>出貨日期</label><input type="date" id="fo-date" class="input" value="${E.escapeHtml(initDate)}" required /></div>
           <div>
-            <label>出貨扣帳庫別</label>
+            <label>扣帳庫別</label>
             <select id="fo-loc" class="input" data-no-search="1">
-              <option value="WH" ${initLoc === 'WH' ? 'selected' : ''}>🏬 庫房帳（預設）</option>
+              <option value="WH" ${initLoc === 'WH' ? 'selected' : ''}>🏬 庫房帳</option>
               <option value="FLOOR" ${initLoc === 'FLOOR' ? 'selected' : ''}>🏭 現場帳</option>
             </select>
           </div>
         </div>
         <div id="fo-wh-warn" class="hidden"></div>
         <div class="form-row">
-          <label>綁定出貨排程（選填，選擇後自動帶入型號與欠數）</label>
+          <label>訂單（選填，自動帶數量）</label>
           <select id="fo-sched" class="input">
-            <option value="">-- 不綁定排程（一般單筆出貨） --</option>
+            <option value="">-- 不綁訂單 --</option>
             ${openScheds.map(sc => {
               const rem = E.roundQty(Math.max(0, (Number(sc.qty) || 0) - (Number(sc.shippedQty) || 0)));
               return `<option value="${E.escapeHtml(sc.schedId)}" ${sc.schedId === initSched ? 'selected' : ''}>${E.escapeHtml(getOrderNo(sc) + (sc.poLine ? '#' + sc.poLine : '') + (sc.invoiceNo ? ' [' + sc.invoiceNo + ']' : '') + ' — ' + sc.itemCode + ' 欠' + rem + ' (' + (sc.dueDate || '待排期') + ')')}</option>`;
@@ -576,7 +577,7 @@ window.AppConsole = (function () {
           <div><label>出貨數量</label><input type="number" id="fo-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required /></div>
           <div><label>INVOICE / 客戶備註</label><input type="text" id="fo-inv" class="input" value="${E.escapeHtml(initInv)}" placeholder="如：26-EX-109" /></div>
         </div>
-        <button type="submit" class="btn btn-success btn-block">🚚 確認出貨並扣帳</button>
+        <button type="submit" class="btn btn-success btn-block">🚚 送出</button>
       </form>`;
 
     const locSel = card.querySelector('#fo-loc');
@@ -587,7 +588,7 @@ window.AppConsole = (function () {
     const invInp = card.querySelector('#fo-inv');
 
     const lotCombo = mountSearchCombo(card.querySelector('#fo-lot-slot'), {
-      allowCustom: true, required: true, value: (draft && draft.lotNo) || '', placeholder: '選擇出貨批號',
+      allowCustom: true, required: true, value: (draft && draft.lotNo) || '', placeholder: '出貨批號',
       options: getSmartLotOptions(itemSel.value, locSel.value, true)
     });
 
@@ -618,7 +619,7 @@ window.AppConsole = (function () {
       if (!resolveAllCalcInputs(card)) return;
       const itemCode = itemSel.value, lotNo = lotCombo.getValue();
       const qty = E.roundQty(parseNumOrExpr(qtyInp.value, 0));
-      if (!itemCode || !lotNo || qty <= 0) return E.showToast('請填妥型號、批號與數量', 'error');
+      if (!itemCode || !lotNo || qty <= 0) return E.showToast('請填型號、批號與數量', 'error');
 
       if (!confirmNegativeLotGuard([{ itemCode, lotNo, location: locSel.value, deductQty: qty }], '出貨扣帳')) return;
 
@@ -690,13 +691,13 @@ window.AppConsole = (function () {
 
     card.innerHTML = `
       <form id="form-scrap">
-        <h3 style="margin-top:0; color:#991b1b;">🗑️ 報廢登記（輸入正數自動扣帳，並計入報廢統計）</h3>
+        <h3 style="margin-top:0; color:#991b1b;">🗑️ 報廢登記</h3>
         <div class="form-row-2">
           <div><label>報廢日期</label><input type="date" id="fs-date" class="input" value="${E.escapeHtml(initDate)}" required /></div>
           <div>
             <label>報廢庫別</label>
             <select id="fs-loc" class="input" data-no-search="1">
-              <option value="FLOOR" ${initLoc === 'FLOOR' ? 'selected' : ''}>🏭 現場帳（預設）</option>
+              <option value="FLOOR" ${initLoc === 'FLOOR' ? 'selected' : ''}>🏭 現場帳</option>
               <option value="WH" ${initLoc === 'WH' ? 'selected' : ''}>🏬 庫房帳</option>
             </select>
           </div>
@@ -710,20 +711,20 @@ window.AppConsole = (function () {
           <div><label>報廢批號</label><div id="fs-lot-slot"></div></div>
           <div>
             <div class="qty-label-row">
-              <label>報廢數量（填正數，支援算式）</label>
-              <button type="button" class="qty-fill-btn" id="btn-fs-fill-all">帶入該批全部</button>
+              <label>數量（正數）</label>
+              <button type="button" class="qty-fill-btn" id="btn-fs-fill-all">全帶</button>
             </div>
             <input type="number" id="fs-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required />
           </div>
         </div>
         <div class="form-row">
-          <label>報廢原因（必填，可點下方快捷標籤）</label>
+          <label>原因（必填）</label>
           <div class="reason-chip-bar">
             ${quickReasons.map(r => `<button type="button" class="reason-chip" data-rchip="${E.escapeHtml(r)}">${E.escapeHtml(r)}</button>`).join('')}
           </div>
-          <input type="text" id="fs-reason" class="input" value="${E.escapeHtml(initReason)}" placeholder="如：外觀刮傷、加工做壞、品檢剔除..." required />
+          <input type="text" id="fs-reason" class="input" value="${E.escapeHtml(initReason)}" placeholder="輸入報廢原因" required />
         </div>
-        <button type="submit" class="btn btn-danger btn-block">🗑️ 確認登記報廢並扣帳</button>
+        <button type="submit" class="btn btn-danger btn-block">🗑️ 送出</button>
       </form>`;
 
     const locSel = card.querySelector('#fs-loc');
@@ -733,7 +734,7 @@ window.AppConsole = (function () {
     const reasonInp = card.querySelector('#fs-reason');
 
     const lotCombo = mountSearchCombo(card.querySelector('#fs-lot-slot'), {
-      allowCustom: true, required: true, value: (draft && draft.lotNo) || '', placeholder: '選擇要報廢的批號',
+      allowCustom: true, required: true, value: (draft && draft.lotNo) || '', placeholder: '報廢批號',
       options: getSmartLotOptions(itemSel.value, locSel.value, true)
     });
 
@@ -756,7 +757,7 @@ window.AppConsole = (function () {
       const map = locSel.value === 'WH' ? (S.computed.whLots || {}) : (S.computed.lots || {});
       const avail = E.roundQty(map[`${itemSel.value}||${lot}`] || 0);
       if (avail > 0) qtyInp.value = String(avail);
-      else E.showToast('該批號目前庫別無正餘量', 'error');
+      else E.showToast('此批無餘量', 'error');
     });
 
     card.querySelectorAll('[data-rchip]').forEach(btn => {
@@ -776,7 +777,7 @@ window.AppConsole = (function () {
       const qty = E.roundQty(parseNumOrExpr(qtyInp.value, 0));
       const reason = reasonInp.value.trim();
       if (!itemCode || !lotNo || qty <= 0 || !reason) {
-        return E.showToast('請完整填寫型號、批號、正數報廢數量與原因', 'error');
+        return E.showToast('請填完整資料', 'error');
       }
 
       const loc = locSel.value;
@@ -819,7 +820,7 @@ window.AppConsole = (function () {
 
     card.innerHTML = `
       <form id="form-adjust">
-        <h3 style="margin-top:0;">⚖️ 盤點調整（正數補入、負數扣除）</h3>
+        <h3 style="margin-top:0;">⚖️ 盤點（+補 / -扣）</h3>
         <div class="form-row-2">
           <div><label>調整日期</label><input type="date" id="fa-date" class="input" value="${E.escapeHtml(initDate)}" required /></div>
           <div>
@@ -836,10 +837,10 @@ window.AppConsole = (function () {
           <div><label>批號</label><div id="fa-lot-slot"></div></div>
         </div>
         <div class="form-row-2">
-          <div><label>調整差額（如 +10 或 -5）</label><input type="number" id="fa-qty" class="input" step="0.0001" value="${initQty}" required /></div>
-          <div><label>盤點原因（必填）</label><input type="text" id="fa-reason" class="input" placeholder="如：月底實盤差異調整" required /></div>
+          <div><label>差額（+10 / -5）</label><input type="number" id="fa-qty" class="input" step="0.0001" value="${initQty}" required /></div>
+          <div><label>原因（必填）</label><input type="text" id="fa-reason" class="input" placeholder="輸入盤點原因" required /></div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">⚖️ 確認送出盤點調整</button>
+        <button type="submit" class="btn btn-primary btn-block">⚖️ 送出</button>
       </form>`;
 
     const itemSel = card.querySelector('#fa-item');
@@ -863,7 +864,7 @@ window.AppConsole = (function () {
       const itemCode = itemSel.value, lotNo = lotCombo.getValue();
       const qty = E.roundQty(parseNumOrExpr(card.querySelector('#fa-qty').value, 0));
       const reason = card.querySelector('#fa-reason').value.trim();
-      if (!itemCode || !lotNo || Math.abs(qty) < 0.0001 || !reason) return E.showToast('請填妥非零差額、批號與原因', 'error');
+      if (!itemCode || !lotNo || Math.abs(qty) < 0.0001 || !reason) return E.showToast('請填完整資料', 'error');
 
       if (qty < 0 && !confirmNegativeLotGuard([{ itemCode, lotNo, location: locSel.value, deductQty: Math.abs(qty) }], '盤點扣減')) return;
 
@@ -898,24 +899,24 @@ window.AppConsole = (function () {
     const mount = document.getElementById('console-ledger-mount');
     if (!mount) return;
     if (!S.auth.isAuthorized) {
-      mount.innerHTML = `<div class="empty-state">請先登入主控台帳號後再檢視流水帳。</div>`;
+      mount.innerHTML = `<div class="empty-state">請先登入。</div>`;
       return;
     }
 
     const chips = [
       { id: 'ALL', label: '全部' },
-      { id: 'ACTIVE', label: '有效單據' },
+      { id: 'ACTIVE', label: '有效' },
       { id: 'TRANSFER', label: '調撥' },
-      { id: 'ADJUST', label: '盤點調整' },
-      { id: 'SCRAP', label: '有報廢/重工' },
+      { id: 'ADJUST', label: '盤點' },
+      { id: 'SCRAP', label: '報廢/重工' },
       { id: 'VOIDED', label: '已作廢' },
-      { id: 'REVERSAL', label: '紅字沖銷' }
+      { id: 'REVERSAL', label: '沖銷' }
     ];
 
     mount.innerHTML = `
-      <div class="panel-header"><h2>📑 庫存與製程流水帳</h2></div>
+      <div class="panel-header"><h2>📑 流水帳</h2></div>
       <div class="filter-bar">
-        <input type="text" id="ledger-search-inp" class="input" value="${E.escapeHtml(CState.ledgerSearch)}" placeholder="🔍 搜尋單號、型號、圖號、料號、批號、PO、人員..." autocomplete="off" />
+        <input type="text" id="ledger-search-inp" class="input" value="${E.escapeHtml(CState.ledgerSearch)}" placeholder="🔍 搜單號 / 型號 / 批號 / PO" autocomplete="off" />
         <div class="chip-group" id="ledger-status-chips">
           ${chips.map(c => `<button type="button" class="chip ${CState.ledgerStatus === c.id ? 'active' : ''}" data-lstat="${c.id}">${c.label}</button>`).join('')}
         </div>
@@ -968,7 +969,7 @@ window.AppConsole = (function () {
       .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
 
     if (list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">查無符合條件的流水帳紀錄。</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">無紀錄。</td></tr>`;
       return;
     }
 
@@ -976,7 +977,7 @@ window.AppConsole = (function () {
     const limit = CState.ledgerLimit || 80;
     const slice = list.slice(0, limit);
     const moreRow = list.length > limit
-      ? `<tr class="load-more-row"><td colspan="7"><button type="button" class="btn btn-outline btn-sm" id="btn-ledger-more">顯示更多流水帳（還有 ${list.length - limit} 筆）</button></td></tr>`
+      ? `<tr class="load-more-row"><td colspan="7"><button type="button" class="btn btn-outline btn-sm" id="btn-ledger-more">更多（+${list.length - limit}）</button></td></tr>`
       : '';
 
     tbody.innerHTML = slice.map(tx => {
@@ -1018,14 +1019,14 @@ window.AppConsole = (function () {
 
     ensureIndexes();
     if (Idx.reversedTargetIds.has(txId)) {
-      return E.showToast(`單號 ${txId} 已存在對應紅字沖銷單，為防止重複倒扣已攔截`, 'error');
+      return E.showToast(`${txId} 已作廢過`, 'error');
     }
 
     const reason = await openReasonModal({
       title: `${reopenAfter ? '🔁 作廢並重開更正' : '↩️ 作廢沖銷單據'}：${txId}`,
-      message: `將同批原子寫入 VOIDED 與紅字沖銷單抵銷原帳目（${orig.itemCode} 數量 ${orig.goodQty}），絕不留單邊殘帳。`,
-      placeholder: '請輸入作廢或更正原因（必填）',
-      confirmText: reopenAfter ? '確認作廢並前往重開' : '確認紅字沖銷'
+      message: `將開沖銷單抵銷 ${orig.itemCode} (${orig.goodQty})。`,
+      placeholder: '請輸入原因',
+      confirmText: reopenAfter ? '作廢並重開' : '確認作廢'
     });
     if (!reason) return;
 
@@ -1177,13 +1178,13 @@ window.AppConsole = (function () {
       <div class="card bom-studio">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
           <div>
-            <h3 style="margin:0;">🧩 製程 BOM 管理編輯器</h3>
-            <div class="muted" style="font-size:0.82rem;">選擇成品或半成品建立／修改多階製程站別與底層用料配方</div>
+            <h3 style="margin:0;">🧩 BOM 編輯</h3>
+            <div class="muted" style="font-size:0.82rem;">設定各站用料</div>
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <div style="min-width:230px;"><select id="bom-pick-code" class="input">${pickOpts}</select></div>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-bom-open-edit">✏️ 編輯 / 新建 BOM</button>
-            ${CState.bomEditorOpen ? `<button type="button" class="btn btn-outline btn-sm" id="btn-bom-close-edit">收合編輯器</button>` : ''}
+            <button type="button" class="btn btn-primary btn-sm" id="btn-bom-open-edit">✏️ 編輯 BOM</button>
+            ${CState.bomEditorOpen ? `<button type="button" class="btn btn-outline btn-sm" id="btn-bom-close-edit">收合</button>` : ''}
           </div>
         </div>
         <div id="bom-editor-body" class="${CState.bomEditorOpen ? '' : 'hidden'}"></div>
@@ -1196,7 +1197,7 @@ window.AppConsole = (function () {
 
     mount.querySelector('#btn-bom-open-edit').addEventListener('click', () => {
       const code = pickSel ? pickSel.value : '';
-      if (!code) return E.showToast('請先選擇要設定 BOM 的型號', 'error');
+      if (!code) return E.showToast('請先選型號', 'error');
       CState.selectedBomPickCode = code;
       CState.bomDraft = createEmptyBomDraft(code);
       CState.bomEditorOpen = true;
@@ -1223,12 +1224,12 @@ window.AppConsole = (function () {
   function renderBomEditorBody(box) {
     if (!box || !CState.bomDraft) return;
     const draft = CState.bomDraft;
-    const itemOpts = `<option value="">-- 選擇原料／半成品 --</option>` + buildItemOptionsHtml(null, '', 'TYPE');
+    const itemOpts = `<option value="">-- 選原料 --</option>` + buildItemOptionsHtml(null, '', 'TYPE');
 
     const stepsHtml = draft.steps.map((st, sIdx) => `
       <div class="step-editor-card" data-sidx="${sIdx}">
         <div class="step-editor-top">
-          <strong>第 ${sIdx + 1} 站${sIdx === draft.steps.length - 1 ? '（末站完工入庫）' : ''}</strong>
+          <strong>第 ${sIdx + 1} 站${sIdx === draft.steps.length - 1 ? '（末站）' : ''}</strong>
           <div style="display:flex; gap:6px;">
             <button type="button" class="btn btn-outline btn-sm btn-bom-add-inp" data-sidx="${sIdx}">＋ 加原料</button>
             ${draft.steps.length > 1 ? `<button type="button" class="btn btn-danger btn-sm btn-bom-del-step" data-sidx="${sIdx}">刪除此站</button>` : ''}
@@ -1236,7 +1237,7 @@ window.AppConsole = (function () {
         </div>
         <div class="form-row-2">
           <div><label>站別名稱</label><input type="text" class="input bom-step-name" data-sidx="${sIdx}" value="${E.escapeHtml(st.stepName)}" placeholder="如：組裝、精修、包裝" /></div>
-          <div><label>預估不良率 (%)</label><input type="number" class="input bom-step-scrap" data-sidx="${sIdx}" min="0" max="90" step="0.1" value="${st.scrapRate}" /></div>
+          <div><label>不良率 (%)</label><input type="number" class="input bom-step-scrap" data-sidx="${sIdx}" min="0" max="90" step="0.1" value="${st.scrapRate}" /></div>
         </div>
         <div class="bom-inps-list">
           ${(st.inputs || []).map((inp, iIdx) => `
@@ -1262,7 +1263,7 @@ window.AppConsole = (function () {
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
             <strong>正在編輯：<span class="badge badge-blue" style="font-size:0.9rem;">${E.escapeHtml(draft.itemCode)}</span></strong>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-bom-add-step">＋ 新增製程站別</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-bom-add-step">＋ 加站別</button>
           </div>
           ${stepsHtml}
           <div class="form-row">
@@ -1270,8 +1271,8 @@ window.AppConsole = (function () {
             <input type="text" id="bom-draft-note" class="input" value="${E.escapeHtml(draft.note || '')}" placeholder="如：標準組裝規格" />
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary" id="btn-bom-save">💾 儲存製程 BOM</button>
-            ${S.boms && S.boms[draft.itemCode] ? `<button type="button" class="btn btn-danger" id="btn-bom-delete">🗑️ 刪除此 BOM</button>` : ''}
+            <button type="button" class="btn btn-primary" id="btn-bom-save">💾 儲存 BOM</button>
+            ${S.boms && S.boms[draft.itemCode] ? `<button type="button" class="btn btn-danger" id="btn-bom-delete">🗑️ 刪除</button>` : ''}
           </div>
         </div>
         <div>
@@ -1340,7 +1341,7 @@ window.AppConsole = (function () {
       }));
 
       if (cleanSteps.some(st => st.inputs.some(x => x.itemCode === draft.itemCode))) {
-        return E.showToast('錯誤：原料不可指定為成品自己（循環配方）', 'error');
+        return E.showToast('原料不能設成成品自己', 'error');
       }
 
       const ts = serverNow(), logId = genId('LOGB'), qId = genId('QB');
@@ -1367,7 +1368,7 @@ window.AppConsole = (function () {
   }
 
   async function handleDeleteBom(itemCode) {
-    if (!confirm(`確定刪除「${itemCode}」的製程 BOM 配方？`)) return;
+    if (!confirm(`刪除 ${itemCode} 的 BOM？`)) return;
     const ts = serverNow(), logId = genId('LOGB'), qId = genId('QB');
     const audit = { logId, action: 'BOM_DELETE', refTxId: itemCode, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: '', reason: '刪除製程 BOM', serverTime: ts };
     try {
@@ -1549,22 +1550,22 @@ window.AppConsole = (function () {
     const mount = document.getElementById('console-admin-mount');
     if (!mount) return;
     if (!S.auth.isAuthorized || S.auth.role !== 'admin') {
-      mount.innerHTML = `<div class="empty-state">此區塊僅限系統管理員存取。</div>`;
+      mount.innerHTML = `<div class="empty-state">僅限管理員。</div>`;
       return;
     }
 
     const health = collectAccountHealthIssues();
     const tabs = [
       { id: 'schedules', label: '📅 出貨排程' },
-      { id: 'health', label: '🩺 帳務健檢與修復', badge: health.totalAlertCount },
-      { id: 'history', label: '📜 歷史舊單建檔' },
-      { id: 'items', label: '📦 料號主檔（圖號／料號）' },
-      { id: 'whitelist', label: '🔐 白名單權限' },
+      { id: 'health', label: '🩺 帳務健檢', badge: health.totalAlertCount },
+      { id: 'history', label: '📜 舊單建檔' },
+      { id: 'items', label: '📦 料號主檔' },
+      { id: 'whitelist', label: '🔐 權限管理' },
       { id: 'audit', label: '🕵️ 操作履歷' }
     ];
 
     mount.innerHTML = `
-      <div class="panel-header"><h2>🛡️ 主控台管理</h2></div>
+      <div class="panel-header"><h2>🛡️ 主控台</h2></div>
       <div class="subtab-bar">
         ${tabs.map(t => `<button type="button" class="subtab-btn ${CState.adminSubTab === t.id ? 'active' : ''}" data-asub="${t.id}">${t.label}${t.badge > 0 ? `<span class="subtab-badge">${t.badge}</span>` : ''}</button>`).join('')}
       </div>
@@ -1595,7 +1596,7 @@ window.AppConsole = (function () {
     const updates = { 'private_console/sync_flags/mirrorDirty': true };
 
     if (mode === 'REVERSE') {
-      const ok = confirm(`確定為已作廢單號「${txId}」（${orig.itemCode} 批號:${orig.lotNo || '--'} 數量:${orig.goodQty}）補建紅字沖銷單？\n\n補建後此筆虛增／殘留的庫存將立刻平帳歸零。`);
+      const ok = confirm(`幫 ${txId}（${orig.itemCode}: ${orig.goodQty}）補開沖銷單？`);
       if (!ok) return;
       const revId = genId('REV');
       const revTx = {
@@ -1614,7 +1615,7 @@ window.AppConsole = (function () {
       updates[`private_console/audit_logs/${logId}`] = audit;
       updates[`private_console/sync_queue/${qId}`] = { ...audit, tx: revTx };
     } else {
-      const ok = confirm(`確定將「${txId}」（${orig.itemCode} 數量:${orig.goodQty}）恢復為「有效單據 ACTIVE」？\n\n（總庫存不變，僅解除單邊 VOIDED 異常標記）`);
+      const ok = confirm(`將 ${txId} 恢復為有效單？`);
       if (!ok) return;
       const audit = { logId, action: 'HEALTH_RESTORE_TX', refTxId: txId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: orig.itemCode, reason: `將缺沖銷之作廢單恢復為有效單`, serverTime: ts };
       updates[`public_view/transactions/${txId}/status`] = 'ACTIVE';
@@ -1651,13 +1652,12 @@ window.AppConsole = (function () {
       }
       const totalMoved = E.roundQty(need - rem);
       if (totalMoved <= 0.0001) {
-        return E.showToast(`${locTxt}沒有可用的正數批號可供對沖，請改用「盤點補平」`, 'error');
+        return E.showToast(`${locTxt}無正批，請用「盤點補平」`, 'error');
       }
       const donorLines = donors.map(d => `• 從正批號 [${d.lotNo}] 移出：-${d.take}`).join('\n');
       const ok = confirm(
-        `確定進行同庫別批號對沖（${itemCode} ${locTxt}總庫存完全不變）？\n\n` +
-        `${donorLines}\n• 補入負批號 [${negLotNo}]：+${totalMoved}` +
-        (rem > 0.0001 ? `\n\n（註：正批總額僅 ${totalMoved}，對沖後 [${negLotNo}] 將縮減為 -${rem}）` : `\n\n對沖後 [${negLotNo}] 將直接歸零消失！`)
+        `正批對沖（總量不變）？\n${donorLines}\n• 補入 [${negLotNo}]：+${totalMoved}` +
+        (rem > 0.0001 ? `\n（剩 -${rem}）` : `\n（歸零）`)
       );
       if (!ok) return;
 
@@ -1689,7 +1689,7 @@ window.AppConsole = (function () {
       updates[`private_console/audit_logs/${addLid}`] = addAudit;
       updates[`private_console/sync_queue/${addQid}`] = { ...addAudit, tx: addTx };
     } else {
-      const ok = confirm(`確定以盤點補入方式將 ${itemCode} [${negLotNo}]（${locTxt}）從 -${need} 直接補平至 0？\n\n（注意：這會讓 ${itemCode} 的${locTxt}總庫存增加 +${need}）`);
+      const ok = confirm(`把 ${itemCode} [${negLotNo}] 補平至 0？（總庫存 +${need}）`);
       if (!ok) return;
       const tid = genId('ADJF');
       const lid = genId('LOG');
@@ -1718,13 +1718,7 @@ window.AppConsole = (function () {
     if (!itWrong || !itTarget) return E.showToast('找不到來源或目標型號', 'error');
 
     const ok = confirm(
-      `確定將疑似拼字錯誤的型號「${wrongCode}」全面合併至正確型號「${targetCode}」？\n\n` +
-      `系統將自動遷移：\n` +
-      `• 所有流水帳（含報工耗料）\n` +
-      `• 所有排程、用料與零組件快照\n` +
-      `• 所有 BOM 原料參照與期初餘額\n` +
-      `• 合併後自動移除錯號「${wrongCode}」\n\n` +
-      `（若兩者原本就是不同料號，請按「取消」！）`
+      `將 ${wrongCode} 合併至 ${targetCode} 並刪除舊號？\n（不同料號請按取消）`
     );
     if (!ok) return;
 
@@ -1823,11 +1817,11 @@ window.AppConsole = (function () {
         <div class="health-kpi ${kpiCls(h.pendingCompRows.length, false)}"><div class="num">${h.pendingCompRows.length}</div><div class="lbl">🔵 零組件待扣帳</div></div>
       </div>
 
-      ${h.totalAlertCount === 0 && h.pendingCompRows.length === 0 ? `<div class="card health-section-card sev-ok"><div class="ok-callout" style="margin:0;">✅ 全部帳務、複式沖銷、已結案扣帳、批號與料號皆健康無異常！</div></div>` : ''}
+      ${h.totalAlertCount === 0 && h.pendingCompRows.length === 0 ? `<div class="card health-section-card sev-ok"><div class="ok-callout" style="margin:0;">✅ 帳務全部正常！</div></div>` : ''}
 
       <div class="card health-section-card ${h.unreversedVoids.length ? 'sev-high' : 'sev-ok'}">
-        <h4 style="margin:0 0 8px;">1. 複式帳檢查：作廢單缺少紅字沖銷（${h.unreversedVoids.length} 筆）</h4>
-        ${h.unreversedVoids.length === 0 ? `<div class="muted">✅ 正常，所有已作廢單據皆已成對沖銷。</div>` : `
+        <h4 style="margin:0 0 8px;">1. 作廢漏沖銷（${h.unreversedVoids.length}）</h4>
+        ${h.unreversedVoids.length === 0 ? `<div class="muted">✅ 正常</div>` : `
           <div class="table-wrap">
             <table class="data-table">
               <thead><tr><th>單號 / 日期</th><th>類型 / 庫別</th><th>型號 / 批號</th><th class="num">數量</th><th>一鍵修復</th></tr></thead>
@@ -1839,7 +1833,7 @@ window.AppConsole = (function () {
                     <td><strong>${E.escapeHtml(tx.itemCode)}</strong><div class="muted">${E.escapeHtml(tx.lotNo || '--')}</div></td>
                     <td class="num"><strong>${E.roundQty(Number(tx.goodQty) || 0)}</strong></td>
                     <td style="white-space:nowrap;">
-                      <button type="button" class="btn btn-danger btn-sm" data-hfix-void="${E.escapeHtml(tx.txId)}" data-hfix-mode="REVERSE">↩️ 補建紅字沖銷單</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-hfix-void="${E.escapeHtml(tx.txId)}" data-hfix-mode="REVERSE">↩️ 補沖銷</button>
                       <button type="button" class="btn btn-outline btn-sm" data-hfix-void="${E.escapeHtml(tx.txId)}" data-hfix-mode="RESTORE">恢復有效單</button>
                     </td>
                   </tr>`).join('')}
@@ -1849,11 +1843,11 @@ window.AppConsole = (function () {
       </div>
 
       <div class="card health-section-card ${h.closedUndeducted.length ? 'sev-warn' : 'sev-ok'}">
-        <h4 style="margin:0 0 8px;">2. 已結案訂單尚未寫入出貨扣帳（${h.closedUndeducted.length} 筆）</h4>
-        ${h.closedUndeducted.length === 0 ? `<div class="muted">✅ 正常，無殘留未扣帳之已結案訂單。</div>` : `
+        <h4 style="margin:0 0 8px;">2. 結案未扣帳（${h.closedUndeducted.length}）</h4>
+        ${h.closedUndeducted.length === 0 ? `<div class="muted">✅ 正常</div>` : `
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>PO#LINE / INV</th><th>出貨日</th><th>型號</th><th class="num">缺扣數量</th><th>目前現貨（非Excel庫/現場）</th><th>一鍵修復</th></tr></thead>
+              <thead><tr><th>PO#LINE / INV</th><th>出貨日</th><th>型號</th><th class="num">缺扣數量</th><th>現貨（庫房/現場）</th><th>一鍵修復</th></tr></thead>
               <tbody>
                 ${h.closedUndeducted.map(({ sc, missingQ, nonExcelWh, flPos }) => `
                   <tr>
@@ -1863,8 +1857,8 @@ window.AppConsole = (function () {
                     <td class="num"><strong>${missingQ}</strong></td>
                     <td>庫非Excel: <strong>${nonExcelWh}</strong> ／ 現場: <strong>${flPos}</strong></td>
                     <td style="white-space:nowrap;">
-                      <button type="button" class="btn btn-danger btn-sm" data-hfix-deduct="${E.escapeHtml(sc.schedId)}" data-hfix-qty="${missingQ}">🚚 補扣庫存(${missingQ})</button>
-                      <button type="button" class="btn btn-outline btn-sm" data-hfix-exempt="${E.escapeHtml(sc.schedId)}">📌 標記免扣</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-hfix-deduct="${E.escapeHtml(sc.schedId)}" data-hfix-qty="${missingQ}">🚚 補扣(${missingQ})</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-hfix-exempt="${E.escapeHtml(sc.schedId)}">📌 免扣</button>
                       <button type="button" class="btn btn-outline btn-sm" data-hfix-open="${E.escapeHtml(sc.schedId)}">🔍</button>
                     </td>
                   </tr>`).join('')}
@@ -1874,11 +1868,11 @@ window.AppConsole = (function () {
       </div>
 
       <div class="card health-section-card ${h.typoPairs.length ? 'sev-warn' : 'sev-ok'}">
-        <h4 style="margin:0 0 8px;">3. 疑似拼字誤差重號（${h.typoPairs.length} 組）</h4>
-        ${h.typoPairs.length === 0 ? `<div class="muted">✅ 正常，料號主檔無數字相同且英文差 1~2 碼的疑似錯號。</div>` : `
+        <h4 style="margin:0 0 8px;">3. 疑似錯號（${h.typoPairs.length}）</h4>
+        ${h.typoPairs.length === 0 ? `<div class="muted">✅ 正常</div>` : `
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>疑似錯號（筆數較少）</th><th>建議合併至正確型號</th><th>一鍵修復</th></tr></thead>
+              <thead><tr><th>疑似錯號</th><th>合併到</th><th>一鍵修復</th></tr></thead>
               <tbody>
                 ${h.typoPairs.map(p => `
                   <tr>
@@ -1895,11 +1889,11 @@ window.AppConsole = (function () {
       </div>
 
       <div class="card health-section-card ${h.negLots.length ? 'sev-warn' : 'sev-ok'}">
-        <h4 style="margin:0 0 8px;">4. 負數批號餘量（${h.negLots.length} 筆）</h4>
-        ${h.negLots.length === 0 ? `<div class="muted">✅ 正常，所有批號餘量皆為非負數。</div>` : `
+        <h4 style="margin:0 0 8px;">4. 負數批號（${h.negLots.length}）</h4>
+        ${h.negLots.length === 0 ? `<div class="muted">✅ 正常</div>` : `
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>庫別</th><th>型號</th><th>負數批號</th><th class="num">目前餘量</th><th>同庫別可用正批合計</th><th>一鍵修復</th></tr></thead>
+              <thead><tr><th>庫別</th><th>型號</th><th>負數批號</th><th class="num">目前餘量</th><th>可用正批</th><th>一鍵修復</th></tr></thead>
               <tbody>
                 ${h.negLots.map(n => `
                   <tr>
@@ -1909,7 +1903,7 @@ window.AppConsole = (function () {
                     <td class="num"><strong style="color:#dc2626;">${n.qty}</strong></td>
                     <td>${n.posSum > 0 ? `<span class="badge badge-green">正批合計 ${n.posSum}（${n.posCount}批）</span>` : `<span class="muted">無可用正批</span>`}</td>
                     <td style="white-space:nowrap;">
-                      ${n.posSum > 0 ? `<button type="button" class="btn btn-primary btn-sm" data-hfix-neg="OFFSET" data-nloc="${n.loc}" data-ncode="${E.escapeHtml(n.code)}" data-nlot="${E.escapeHtml(n.lotNo)}" data-nqty="${n.qty}">⚖️ 正批對沖歸零</button>` : ''}
+                      ${n.posSum > 0 ? `<button type="button" class="btn btn-primary btn-sm" data-hfix-neg="OFFSET" data-nloc="${n.loc}" data-ncode="${E.escapeHtml(n.code)}" data-nlot="${E.escapeHtml(n.lotNo)}" data-nqty="${n.qty}">⚖️ 正批對沖</button>` : ''}
                       <button type="button" class="btn btn-outline btn-sm" data-hfix-neg="ZERO" data-nloc="${n.loc}" data-ncode="${E.escapeHtml(n.code)}" data-nlot="${E.escapeHtml(n.lotNo)}" data-nqty="${n.qty}">⚖️ 盤點補平</button>
                     </td>
                   </tr>`).join('')}
@@ -1919,8 +1913,8 @@ window.AppConsole = (function () {
       </div>
 
       <div class="card health-section-card ${h.pendingCompRows.length ? 'sev-info' : 'sev-ok'}">
-        <h4 style="margin:0 0 8px;">5. 已鎖定零組件尚未補扣現場庫存（${h.pendingCompRows.length} 筆成品）</h4>
-        ${h.pendingCompRows.length === 0 ? `<div class="muted">✅ 正常，無待補扣之手動零組件。</div>` : `
+        <h4 style="margin:0 0 8px;">5. 零組件未扣（${h.pendingCompRows.length}）</h4>
+        ${h.pendingCompRows.length === 0 ? `<div class="muted">✅ 正常</div>` : `
           <div class="table-wrap">
             <table class="data-table">
               <thead><tr><th>訂單 PO#LINE</th><th>成品（批號）</th><th>待扣零組件數</th><th>操作</th></tr></thead>
@@ -1929,10 +1923,10 @@ window.AppConsole = (function () {
                   <tr>
                     <td><strong>${E.escapeHtml(getOrderNo(p.sc))}${p.sc.poLine ? '#' + E.escapeHtml(p.sc.poLine) : ''}</strong></td>
                     <td><strong>${E.escapeHtml(p.row.itemCode)}</strong>（<code>${E.escapeHtml(p.row.lotNo || '--')}</code>）</td>
-                    <td><span class="badge badge-yellow">尚有 ${p.pendingCount} 件未扣</span></td>
+                    <td><span class="badge badge-yellow">未扣 ${p.pendingCount} 件</span></td>
                     <td style="white-space:nowrap;">
-                      <button type="button" class="btn btn-danger btn-sm" data-hfix-comp-sid="${E.escapeHtml(p.sc.schedId)}" data-hfix-comp-idx="${p.rowIdx}">📉 補扣零組件庫存</button>
-                      <button type="button" class="btn btn-outline btn-sm" data-hfix-open="${E.escapeHtml(p.sc.schedId)}" data-hfix-exp="${E.escapeHtml(p.sc.schedId + '__' + p.rowIdx)}">🔍 展開核對</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-hfix-comp-sid="${E.escapeHtml(p.sc.schedId)}" data-hfix-comp-idx="${p.rowIdx}">📉 補扣</button>
+                      <button type="button" class="btn btn-outline btn-sm" data-hfix-open="${E.escapeHtml(p.sc.schedId)}" data-hfix-exp="${E.escapeHtml(p.sc.schedId + '__' + p.rowIdx)}">🔍 核對</button>
                     </td>
                   </tr>`).join('')}
               </tbody>
@@ -1975,13 +1969,13 @@ window.AppConsole = (function () {
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <div class="chip-group" id="admin-sched-filter-chips">
-            <button type="button" class="chip ${(CState.schedViewFilter || 'OPEN') === 'OPEN' ? 'active' : ''}" data-scfilter="OPEN">📌 待出貨（預設）</button>
-            <button type="button" class="chip ${CState.schedViewFilter === 'CLOSED' ? 'active' : ''}" data-scfilter="CLOSED">☁️ 已出完貨（雲端紀錄）</button>
+            <button type="button" class="chip ${(CState.schedViewFilter || 'OPEN') === 'OPEN' ? 'active' : ''}" data-scfilter="OPEN">📌 待出貨</button>
+            <button type="button" class="chip ${CState.schedViewFilter === 'CLOSED' ? 'active' : ''}" data-scfilter="CLOSED">✅ 已出貨</button>
             <button type="button" class="chip ${CState.schedViewFilter === 'ALL' ? 'active' : ''}" data-scfilter="ALL">全部</button>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-outline btn-sm" id="btn-adm-sched-excel">📥 Excel 導入排程</button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-adm-sched-new">＋ 新增訂單排程</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-adm-sched-excel">📥 匯入排程</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-adm-sched-new">＋ 新增排程</button>
           </div>
         </div>
         <div class="table-wrap">
@@ -1990,1569 +1984,3 @@ window.AppConsole = (function () {
             <tbody id="admin-sched-tbody"></tbody>
           </table>
         </div>
-      </div>`;
-
-    box.querySelector('#btn-adm-sched-excel').addEventListener('click', () => openExcelImportModal('SCHEDULE'));
-    box.querySelector('#btn-adm-sched-new').addEventListener('click', () => openCreateOrderModal());
-    box.querySelectorAll('[data-scfilter]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        CState.schedViewFilter = btn.dataset.scfilter;
-        box.querySelectorAll('[data-scfilter]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        renderAdminSchedulesTable();
-      });
-    });
-
-    renderAdminSchedulesTable();
-  }
-
-  function renderAdminSchedulesTable() {
-    const tbody = document.getElementById('admin-sched-tbody');
-    if (!tbody) return;
-    const allGroups = getGroupedOrderPacks();
-    const filter = CState.schedViewFilter || 'OPEN';
-    const groups = allGroups.filter(g => filter === 'ALL' ? true : (filter === 'CLOSED' ? g.isClosed : !g.isClosed));
-    const lightIco = { GREEN: '🟢', YELLOW: '🟡', RED: '🔴', ISSUE: '⚠️', CLOSED: '✅' };
-
-    if (groups.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">目前此分類無訂單排程。</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = groups.map(g => {
-      const firstSid = g.lines[0].sc.schedId;
-      const linesBrief = g.lines.map(({ sc, info }) => {
-        const inv = sc.invoiceNo ? ` [${sc.invoiceNo}]` : '';
-        return `<div style="font-size:0.82rem; margin:2px 0;">${lightIco[info.light] || ''} <strong>${E.escapeHtml(sc.itemCode)}</strong>×${E.roundQty(Number(sc.qty) || 0)}${E.escapeHtml(inv)} <span class="muted">(${E.escapeHtml(sc.dueDate || '待排期')})</span></div>`;
-      }).join('');
-
-      return `
-        <tr>
-          <td>${lightIco[g.light] || '⚪'}</td>
-          <td><strong>${E.escapeHtml(g.orderNo)}</strong><div class="muted" style="font-size:0.76rem;">接單：${E.escapeHtml(g.orderDate || '--')} ｜ P${g.priority}</div></td>
-          <td>${linesBrief}</td>
-          <td><strong>${E.escapeHtml(g.earliestDue)}</strong></td>
-          <td class="num"><strong>${g.totalShipped}</strong> / ${g.totalQty}</td>
-          <td>
-            <button type="button" class="btn btn-outline btn-sm" data-adm-detail="${E.escapeHtml(firstSid)}">🔍 詳情</button>
-            <button type="button" class="btn btn-outline btn-sm" data-adm-edit="${E.escapeHtml(g.orderNo)}">✏️ 修改</button>
-          </td>
-        </tr>`;
-    }).join('');
-
-    tbody.querySelectorAll('[data-adm-detail]').forEach(b => b.addEventListener('click', () => openOrderDetailModal(b.dataset.admDetail)));
-    tbody.querySelectorAll('[data-adm-edit]').forEach(b => b.addEventListener('click', () => openEditOrderModal(b.dataset.admEdit)));
-  }
-
-  function openCreateOrderModal() {
-    if (!S.auth.isAuthorized || S.auth.role !== 'admin') return E.showToast('僅限管理員新增排程', 'error');
-    const itemOpts = buildItemOptionsHtml(null, '', 'DUAL');
-    const wrap = document.createElement('div');
-    wrap.className = 'wms-modal-backdrop';
-    wrap.innerHTML = `
-      <div class="wms-modal wide">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h3 style="margin:0;">＋ 新增出貨訂單排程</h3>
-          <button type="button" class="btn btn-outline btn-sm" id="co-close-x">✕</button>
-        </div>
-        <div class="form-row-3" style="margin-top:10px;">
-          <div><label>PO 訂單編號</label><input type="text" id="co-po" class="input" placeholder="如：4540168685" required /></div>
-          <div><label>接單日期</label><input type="date" id="co-odate" class="input" value="${localTodayStr(0)}" /></div>
-          <div><label>優先權（1最高）</label><input type="number" id="co-pri" class="input" min="1" max="99" value="1" /></div>
-        </div>
-        <div class="order-lines-box">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <strong style="font-size:0.86rem;">品項分批（型號 / LINE / 總數 / 本批數 / INVOICE / 出貨日）</strong>
-            <button type="button" class="btn btn-outline btn-sm" id="co-add-line">＋ 新增一列</button>
-          </div>
-          <div id="co-lines"></div>
-        </div>
-        <div class="form-row"><label>備註（選填）</label><input type="text" id="co-note" class="input" placeholder="選填" /></div>
-        <div class="wms-modal-actions">
-          <button type="button" class="btn btn-outline" id="co-cancel">取消</button>
-          <button type="button" class="btn btn-primary" id="co-save">💾 建立排程</button>
-        </div>
-      </div>`;
-
-    document.body.appendChild(wrap);
-    const linesWrap = wrap.querySelector('#co-lines');
-    const addLine = () => {
-      const idx = linesWrap.children.length + 1;
-      const row = document.createElement('div');
-      row.className = 'order-line-row';
-      row.innerHTML = `
-        <select class="input co-item">${itemOpts}</select>
-        <input type="text" class="input co-line" value="${idx}" placeholder="LINE" />
-        <input type="number" class="input co-poqty" min="1" value="50" placeholder="訂單總數" />
-        <input type="number" class="input co-qty" min="1" value="50" placeholder="本批數" />
-        <input type="text" class="input co-inv" placeholder="INVOICE" />
-        <input type="date" class="input co-due" value="${localTodayStr(7)}" />
-        <button type="button" class="btn btn-danger btn-sm co-del">✕</button>`;
-      row.querySelector('.co-del').addEventListener('click', () => { if (linesWrap.children.length > 1) row.remove(); });
-      linesWrap.appendChild(row);
-      scanAndEnhanceAllControls(row);
-    };
-    addLine();
-    wrap.querySelector('#co-add-line').addEventListener('click', addLine);
-    scanAndEnhanceAllControls(wrap);
-
-    const close = () => wrap.remove();
-    wrap.querySelector('#co-close-x').addEventListener('click', close);
-    wrap.querySelector('#co-cancel').addEventListener('click', close);
-
-    wrap.querySelector('#co-save').addEventListener('click', async () => {
-      if (!resolveAllCalcInputs(wrap)) return;
-      const po = wrap.querySelector('#co-po').value.trim();
-      if (!po) return E.showToast('請輸入 PO 訂單編號', 'error');
-      const odate = wrap.querySelector('#co-odate').value || '';
-      const pri = Math.max(1, parseInt(wrap.querySelector('#co-pri').value, 10) || 1);
-      const note = wrap.querySelector('#co-note').value.trim();
-      const ts = serverNow(), updates = {};
-      const reserved = new Set(Object.keys(S.schedules || {}));
-      let cnt = 0;
-
-      for (const rEl of linesWrap.querySelectorAll('.order-line-row')) {
-        const code = rEl.querySelector('.co-item').value;
-        const lineStr = rEl.querySelector('.co-line').value.trim() || String(cnt + 1);
-        const poQty = E.roundQty(parseNumOrExpr(rEl.querySelector('.co-poqty').value, 0));
-        const qty = E.roundQty(parseNumOrExpr(rEl.querySelector('.co-qty').value, 0));
-        const inv = rEl.querySelector('.co-inv').value.trim();
-        const due = rEl.querySelector('.co-due').value || '待排期';
-        if (!code || qty <= 0) continue;
-
-        const base = `${sanitizeFirebaseKey(po)}-L${sanitizeFirebaseKey(lineStr)}${inv ? '-' + sanitizeFirebaseKey(inv) : ''}`;
-        let sid = base, dup = 2;
-        while (reserved.has(sid)) sid = `${base}-${dup++}`;
-        reserved.add(sid);
-
-        const it = S.items[code] || {};
-        updates[`public_view/schedules/${sid}`] = {
-          schedId: sid, orderNo: po, poNumber: po, poLine: lineStr, lineNo: Number(lineStr) || (cnt + 1),
-          invoiceNo: inv, orderDate: odate, poQty: poQty || qty, drawingNo: it.drawingNo || '', partNo: it.partNo || '',
-          itemCode: code, qty, shippedQty: 0, dueDate: due, priority: pri, status: 'OPEN', note, updatedAt: ts
-        };
-        cnt++;
-      }
-
-      if (cnt === 0) return E.showToast('請至少填寫一筆有效的品項與數量', 'error');
-      const logId = genId('LOGS'), qId = genId('QS');
-      const logRec = { logId, action: 'SCHED_CREATE', refTxId: po, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: po, reason: `新增排程 ${po}（${cnt} 筆）`, serverTime: ts };
-      updates[`private_console/audit_logs/${logId}`] = logRec;
-      updates[`private_console/sync_queue/${qId}`] = logRec;
-      updates['private_console/sync_flags/mirrorDirty'] = true;
-
-      try {
-        await commitMultiPath(updates);
-        close();
-        E.showToast(`已建立訂單 ${po}（${cnt} 筆分批）`, 'success');
-      } catch (err) { E.showToast('建立失敗：' + err.message, 'error'); }
-    });
-  }
-
-  function openEditOrderModal(orderNo) {
-    if (!S.auth.isAuthorized || S.auth.role !== 'admin') return E.showToast('僅限管理員修改排程', 'error');
-    const lines = Object.values(S.schedules || {})
-      .filter(s => s && getOrderNo(s) === orderNo)
-      .sort((a, b) => (Number(a.lineNo || a.poLine || 99) - Number(b.lineNo || b.poLine || 99)));
-    if (lines.length === 0) return E.showToast('找不到此訂單', 'error');
-
-    const first = lines[0];
-    const itemOpts = buildItemOptionsHtml(null, '', 'DUAL');
-    const wrap = document.createElement('div');
-    wrap.className = 'wms-modal-backdrop';
-    wrap.innerHTML = `
-      <div class="wms-modal wide">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <h3 style="margin:0;">✏️ 修改訂單排程：${E.escapeHtml(orderNo)}</h3>
-          <button type="button" class="btn btn-outline btn-sm" id="eo-close-x">✕</button>
-        </div>
-        <div class="form-row-3" style="margin-top:10px;">
-          <div><label>接單日期</label><input type="date" id="eo-odate" class="input" value="${E.escapeHtml(first.orderDate || '')}" /></div>
-          <div><label>優先權</label><input type="number" id="eo-pri" class="input" min="1" max="99" value="${Number(first.priority) || 1}" /></div>
-          <div><label>備註</label><input type="text" id="eo-note" class="input" value="${E.escapeHtml(first.note || '')}" /></div>
-        </div>
-        <div class="order-lines-box">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <strong style="font-size:0.84rem;">型號 / LINE / 本批數 / 已出數 / INVOICE / 出貨日 / 狀態</strong>
-            <button type="button" class="btn btn-outline btn-sm" id="eo-add-line">＋ 新增分批</button>
-          </div>
-          <div id="eo-lines"></div>
-        </div>
-        <div style="padding:8px 10px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; margin-bottom:8px;">
-          <label style="display:inline-flex; align-items:center; gap:7px; font-size:0.84rem; font-weight:700; color:#1e3a8a; cursor:pointer; margin:0;">
-            <input type="checkbox" id="eo-deduct-closed" checked />
-            將「待出貨」改為「✅ 已出貨」時，自動扣除現貨庫存（優先扣庫房非 Excel 託管批號，不留幽靈庫存）
-          </label>
-        </div>
-        <div class="wms-modal-actions">
-          <button type="button" class="btn btn-outline" id="eo-cancel">取消</button>
-          <button type="button" class="btn btn-primary" id="eo-save">💾 儲存修改</button>
-        </div>
-      </div>`;
-
-    document.body.appendChild(wrap);
-    const linesWrap = wrap.querySelector('#eo-lines');
-    const deletedSids = new Set();
-
-    const appendRow = (sc = null) => {
-      const row = document.createElement('div');
-      row.className = 'order-line-row edit-mode';
-      row.dataset.sid = sc ? sc.schedId : '';
-      const curSt = sc ? (sc.status === 'CLOSED' || sc.status === 'AUTO_CLOSED' ? 'CLOSED' : (sc.issueFlag ? 'ISSUE' : 'OPEN')) : 'OPEN';
-      row.innerHTML = `
-        <select class="input eo-item">${itemOpts}</select>
-        <input type="text" class="input eo-line" value="${E.escapeHtml(sc ? (sc.poLine || sc.lineNo || '') : (linesWrap.children.length + 1))}" placeholder="LINE" />
-        <input type="number" class="input eo-qty" min="0.0001" step="0.0001" value="${sc ? (Number(sc.qty) || 0) : 50}" placeholder="本批數" />
-        <input type="number" class="input eo-ship" min="0" step="0.0001" value="${sc ? (Number(sc.shippedQty) || 0) : 0}" placeholder="已出數" />
-        <input type="text" class="input eo-inv" value="${E.escapeHtml(sc ? (sc.invoiceNo || '') : '')}" placeholder="INVOICE" />
-        <input type="date" class="input eo-due" value="${sc && /^\d{4}-\d{2}-\d{2}$/.test(sc.dueDate || '') ? sc.dueDate : ''}" />
-        <select class="input eo-status" data-no-search="1">
-          <option value="OPEN" ${curSt === 'OPEN' ? 'selected' : ''}>待出貨</option>
-          <option value="CLOSED" ${curSt === 'CLOSED' ? 'selected' : ''}>✅ 已出貨</option>
-          <option value="ISSUE" ${curSt === 'ISSUE' ? 'selected' : ''}>⚠️ 異常</option>
-        </select>
-        <button type="button" class="btn btn-danger btn-sm eo-del" title="刪除此分批">✕</button>`;
-
-      const sel = row.querySelector('.eo-item');
-      if (sc && selectHasValue(sel, sc.itemCode)) sel.value = sc.itemCode;
-      row.querySelector('.eo-del').addEventListener('click', () => {
-        if (sc && sc.schedId) deletedSids.add(sc.schedId);
-        row.remove();
-      });
-      linesWrap.appendChild(row);
-      scanAndEnhanceAllControls(row);
-    };
-
-    lines.forEach(appendRow);
-    wrap.querySelector('#eo-add-line').addEventListener('click', () => appendRow(null));
-    scanAndEnhanceAllControls(wrap);
-
-    const close = () => wrap.remove();
-    wrap.querySelector('#eo-close-x').addEventListener('click', close);
-    wrap.querySelector('#eo-cancel').addEventListener('click', close);
-
-    wrap.querySelector('#eo-save').addEventListener('click', async () => {
-      if (!resolveAllCalcInputs(wrap)) return;
-      const odate = wrap.querySelector('#eo-odate').value || '';
-      const pri = Math.max(1, parseInt(wrap.querySelector('#eo-pri').value, 10) || 1);
-      const note = wrap.querySelector('#eo-note').value.trim();
-      const autoDeductClosed = Boolean(wrap.querySelector('#eo-deduct-closed') && wrap.querySelector('#eo-deduct-closed').checked);
-      const ts = serverNow(), updates = {};
-      const reserved = new Set(Object.keys(S.schedules || {}));
-      const allocSnap = computeGlobalOrderMaterialAllocations(false);
-
-      ensureIndexes();
-      const whNonExcelPool = {};
-      const flPool = {};
-      Idx.whLotsByItem.forEach((arr, c) => {
-        const list = arr.filter(x => x.qty > 0.0001 && !isWhExcelSyncedLot(c, x.lotNo)).map(x => ({ lotNo: x.lotNo, qty: x.qty }));
-        if (list.length) whNonExcelPool[c] = list;
-      });
-      Idx.flLotsByItem.forEach((arr, c) => {
-        const list = arr.filter(x => x.qty > 0.0001).map(x => ({ lotNo: x.lotNo, qty: x.qty }));
-        if (list.length) flPool[c] = list;
-      });
-
-      deletedSids.forEach(sid => { updates[`public_view/schedules/${sid}`] = null; });
-
-      for (const rEl of linesWrap.querySelectorAll('.order-line-row')) {
-        const oldSid = rEl.dataset.sid;
-        const oldSc = oldSid ? (S.schedules[oldSid] || {}) : null;
-        const oldStatusU = String((oldSc && oldSc.status) || 'OPEN').toUpperCase();
-        const code = rEl.querySelector('.eo-item').value;
-        const lineStr = rEl.querySelector('.eo-line').value.trim();
-        const qty = E.roundQty(parseNumOrExpr(rEl.querySelector('.eo-qty').value, 0));
-        let shipped = E.roundQty(parseNumOrExpr(rEl.querySelector('.eo-ship').value, 0));
-        const inv = rEl.querySelector('.eo-inv').value.trim();
-        const due = rEl.querySelector('.eo-due').value || '待排期';
-        const st = rEl.querySelector('.eo-status').value;
-        if (!code || qty <= 0) continue;
-
-        let sid = oldSid;
-        if (!sid) {
-          const base = `${sanitizeFirebaseKey(orderNo)}-L${sanitizeFirebaseKey(lineStr || '1')}${inv ? '-' + sanitizeFirebaseKey(inv) : ''}`;
-          sid = base; let dup = 2;
-          while (reserved.has(sid)) sid = `${base}-${dup++}`;
-          reserved.add(sid);
-        }
-
-        const prevShip = oldSc ? E.roundQty(Number(oldSc.shippedQty) || 0) : 0;
-        if (st === 'CLOSED' && shipped < qty) shipped = qty;
-        const it = S.items[code] || {};
-        const nextRec = {
-          ...(oldSc || {}),
-          schedId: sid, orderNo, poNumber: orderNo, poLine: lineStr, lineNo: Number(lineStr) || 1,
-          invoiceNo: inv, orderDate: odate, poQty: (oldSc && oldSc.poQty) || qty,
-          drawingNo: it.drawingNo || (oldSc && oldSc.drawingNo) || '',
-          partNo: it.partNo || (oldSc && oldSc.partNo) || '',
-          itemCode: code, qty, shippedQty: shipped, dueDate: due, priority: pri,
-          status: st, issueFlag: st === 'ISSUE', note, updatedAt: ts
-        };
-
-        if (st === 'CLOSED') {
-          nextRec.closeType = nextRec.closeType || 'MANUAL_ADMIN';
-          nextRec.preCloseShippedQty = nextRec.preCloseShippedQty != null ? nextRec.preCloseShippedQty : prevShip;
-          nextRec.closedAt = nextRec.closedAt || ts;
-          nextRec.closedReason = nextRec.closedReason || '主控台手動結案留存';
-          delete nextRec.reopenedAt;
-          delete nextRec.reopenedReason;
-          if (!Array.isArray(nextRec.materialBreakdown) || nextRec.materialBreakdown.length === 0) {
-            const pack = oldSid ? allocSnap[oldSid] : null;
-            if (pack && pack.rows && pack.rows.length) {
-              nextRec.materialBreakdown = pack.rows;
-              nextRec.fgUsedSnapshot = pack.fgUsed || 0;
-              nextRec.needProduceSnapshot = pack.needProduce || 0;
-              nextRec.snapshotAt = ts;
-              nextRec.snapshotSource = 'FIFO_AUTO_CLOSE';
-            }
-          }
-
-          if (autoDeductClosed && oldStatusU !== 'CLOSED' && oldStatusU !== 'AUTO_CLOSED') {
-            const linkedOut = getOutboundQtyForSched(sid);
-            let needOut = E.roundQty(Math.max(0, qty - linkedOut));
-            let subIdx = 0;
-            const consumePool = (poolArr, loc) => {
-              for (const l of (poolArr || [])) {
-                if (needOut <= 0.0001) break;
-                if (l.qty <= 0.0001) continue;
-                const take = E.roundQty(Math.min(l.qty, needOut));
-                l.qty = E.roundQty(l.qty - take);
-                needOut = E.roundQty(needOut - take);
-                subIdx++;
-                const outTxId = `${genId('MOUT')}${subIdx > 1 ? '-' + subIdx : ''}`;
-                const outLogId = genId('LOGMO');
-                const outQId = genId('QMO');
-                const outTx = {
-                  txId: outTxId, txType: 'OUTBOUND', location: loc, status: 'ACTIVE',
-                  txDate: (/^\d{4}-\d{2}-\d{2}$/.test(due) ? due : localTodayStr(0)),
-                  itemCode: code, goodQty: take, scrapQty: 0, reworkQty: 0, lotNo: l.lotNo,
-                  schedId: sid, poNumber: orderNo, poLine: lineStr, invoiceNo: inv,
-                  consumedLots: [], source: 'MANUAL_ADMIN_CLOSE_OUTBOUND', operatorAlias: S.auth.alias, createdAt: ts
-                };
-                const outAudit = {
-                  logId: outLogId, action: 'TX_CREATE', refTxId: outTxId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
-                  customerOrTarget: `PO:${orderNo}`, reason: `主控台結案同步扣帳（批號:${l.lotNo}）`, serverTime: ts
-                };
-                updates[`public_view/transactions/${outTxId}`] = outTx;
-                updates[`private_console/audit_logs/${outLogId}`] = outAudit;
-                updates[`private_console/sync_queue/${outQId}`] = { ...outAudit, tx: outTx };
-              }
-            };
-            consumePool(whNonExcelPool[code], 'WH');
-            consumePool(flPool[code], 'FLOOR');
-          }
-        } else if (st === 'OPEN' && (oldStatusU === 'CLOSED' || oldStatusU === 'AUTO_CLOSED')) {
-          nextRec.reopenedAt = ts;
-          nextRec.reopenedReason = '主控台手動重開';
-          delete nextRec.closeType;
-          delete nextRec.closedAt;
-          delete nextRec.closedReason;
-          if (!nextRec.manualOverride) {
-            delete nextRec.materialBreakdown;
-            delete nextRec.fgUsedSnapshot;
-            delete nextRec.needProduceSnapshot;
-            delete nextRec.snapshotSource;
-          }
-        }
-        updates[`public_view/schedules/${sid}`] = nextRec;
-      }
-
-      const logId = genId('LOGS'), qId = genId('QS');
-      const logRec = { logId, action: 'SCHED_EDIT', refTxId: orderNo, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: orderNo, reason: `修改訂單排程 ${orderNo}`, serverTime: ts };
-      updates[`private_console/audit_logs/${logId}`] = logRec;
-      updates[`private_console/sync_queue/${qId}`] = logRec;
-      updates['private_console/sync_flags/mirrorDirty'] = true;
-
-      try {
-        await commitMultiPath(updates);
-        close();
-        E.showToast(`已更新訂單 ${orderNo}`, 'success');
-      } catch (err) { E.showToast('更新失敗：' + err.message, 'error'); }
-    });
-  }
-
-  /* ---------- 4.3 主控台：歷史舊出貨資料建檔（分批顯示＋防抖搜尋） ---------- */
-  function renderAdminHistoryTable() {
-    const listTbody = document.getElementById('ah-list-tbody');
-    if (!listTbody) return;
-    const kw = (CState.histSearchKw || '').trim();
-    const mode = CState.histFilterMode || 'ALL_CLOSED';
-    const list = Object.values(S.schedules || {})
-      .filter(sc => {
-        if (!sc) return false;
-        const isClosed = sc.status === 'CLOSED' || sc.status === 'AUTO_CLOSED';
-        if (!isClosed) return false;
-        if (mode === 'HIST' && sc.source !== 'HIST_MANUAL' && sc.snapshotSource !== 'MANUAL_HIST') return false;
-        if (kw) {
-          const mbTxt = (sc.materialBreakdown || []).map(r => `${r.itemCode} ${r.lotNo} ${(r.components || []).map(c => `${c.itemCode} ${c.lotNo} ${c.sourceNote || ''}`).join(' ')}`).join(' ');
-          const hay = `${sc.schedId} ${getOrderNo(sc)} ${sc.poLine || ''} ${sc.invoiceNo || ''} ${sc.itemCode} ${sc.dueDate || ''} ${sc.note || ''} ${mbTxt}`;
-          if (!matchMultiKeywords(hay, kw)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => String(b.dueDate || '0000').localeCompare(String(a.dueDate || '0000')) || (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
-
-    if (list.length === 0) {
-      listTbody.innerHTML = `<tr><td colspan="6" class="empty-state">目前查無符合條件的歷史已出貨紀錄。</td></tr>`;
-      return;
-    }
-
-    const limit = CState.histLimit || 80;
-    const slice = list.slice(0, limit);
-    const moreRow = list.length > limit
-      ? `<tr class="load-more-row"><td colspan="6"><button type="button" class="btn btn-outline btn-sm" id="btn-ah-more">顯示更多歷史紀錄（還有 ${list.length - limit} 筆）</button></td></tr>`
-      : '';
-
-    listTbody.innerHTML = slice.map(sc => {
-      const mb = Array.isArray(sc.materialBreakdown) ? sc.materialBreakdown : [];
-      const lotSummary = mb.length ? mb.map(r => r.lotNo).join('、') : '--';
-      const compCount = mb.reduce((acc, r) => acc + (Array.isArray(r.components) ? r.components.length : 0), 0);
-      return `
-        <tr>
-          <td><strong>${E.escapeHtml(sc.dueDate || '--')}</strong></td>
-          <td><strong>${E.escapeHtml(getOrderNo(sc))}${sc.poLine ? '#' + E.escapeHtml(sc.poLine) : ''}</strong>${sc.invoiceNo ? `<div><span class="badge badge-blue">${E.escapeHtml(sc.invoiceNo)}</span></div>` : ''}</td>
-          <td><strong>${E.escapeHtml(sc.itemCode)}</strong><div class="muted" style="font-size:0.78rem;">批號：${E.escapeHtml(lotSummary)}</div></td>
-          <td class="num"><strong>${E.roundQty(Number(sc.qty) || 0)}</strong></td>
-          <td>${compCount > 0 ? `<span class="badge badge-green">已鎖定 ${compCount} 件</span>` : `<span class="muted">點擊檢視可自動追溯／補填</span>`}</td>
-          <td style="white-space:nowrap;">
-            <button type="button" class="btn btn-outline btn-sm" data-ah-view="${E.escapeHtml(sc.schedId)}">🔍 檢視／改零組件</button>
-            <button type="button" class="btn btn-outline btn-sm" data-ah-edit="${E.escapeHtml(sc.schedId)}">✏️ 載入修改</button>
-            ${sc.source === 'HIST_MANUAL' ? `<button type="button" class="btn btn-danger btn-sm" data-ah-del="${E.escapeHtml(sc.schedId)}">🗑️</button>` : ''}
-          </td>
-        </tr>`;
-    }).join('') + moreRow;
-
-    const box = document.getElementById('admin-sub-body');
-    listTbody.querySelectorAll('[data-ah-view]').forEach(b => b.addEventListener('click', () => openOrderDetailModal(b.dataset.ahView)));
-    listTbody.querySelectorAll('[data-ah-edit]').forEach(b => b.addEventListener('click', () => {
-      CState.histEditSchedId = b.dataset.ahEdit;
-      if (box) {
-        renderAdminHistory(box);
-        box.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }));
-    listTbody.querySelectorAll('[data-ah-del]').forEach(b => b.addEventListener('click', async () => {
-      const sid = b.dataset.ahDel;
-      if (!confirm(`確定刪除手動補登的舊出貨紀錄「${sid}」？`)) return;
-      const ts = serverNow(), logId = genId('LOGH'), qId = genId('QH');
-      const audit = { logId, action: 'HIST_DELETE', refTxId: sid, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: sid, reason: '刪除手動補登之歷史舊出貨紀錄', serverTime: ts };
-      await commitMultiPath({
-        [`public_view/schedules/${sid}`]: null,
-        [`private_console/audit_logs/${logId}`]: audit,
-        [`private_console/sync_queue/${qId}`]: audit,
-        'private_console/sync_flags/mirrorDirty': true
-      });
-      if (CState.histEditSchedId === sid) CState.histEditSchedId = null;
-      E.showToast('已刪除該筆補登舊單', 'success');
-      if (box) renderAdminHistory(box);
-    }));
-    const moreBtn = listTbody.querySelector('#btn-ah-more');
-    if (moreBtn) {
-      moreBtn.addEventListener('click', () => {
-        CState.histLimit = limit + 100;
-        renderAdminHistoryTable();
-      });
-    }
-  }
-
-  function renderAdminHistory(box) {
-    const editSid = CState.histEditSchedId || '';
-    const editSc = editSid ? (S.schedules && S.schedules[editSid]) : null;
-    const editMb = editSc && Array.isArray(editSc.materialBreakdown) ? editSc.materialBreakdown : [];
-    const firstRow = editMb[0] || null;
-    const extraRows = editMb.length > 1 ? editMb.slice(1) : [];
-
-    const itemOpts = buildItemOptionsHtml(null, editSc ? editSc.itemCode : '', 'DUAL');
-    const compItemOpts = buildItemOptionsHtml(null, '', 'DUAL');
-
-    box.innerHTML = `
-      <div class="card" style="margin-bottom:14px; border:${editSc ? '2px solid #f59e0b' : '1px solid var(--border)'};">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-          <h4 style="margin:0;">${editSc ? `✏️ 修改舊出貨紀錄：${E.escapeHtml(getOrderNo(editSc))} (${E.escapeHtml(editSc.itemCode)})` : '📜 手動 KEY 歷史舊出貨資料（含成品批號與零組件進貨來源）'}</h4>
-          ${editSc ? `<button type="button" class="btn btn-outline btn-sm" id="ah-cancel-edit">取消修改・改回新增</button>` : ''}
-        </div>
-        <div class="ok-callout" style="margin-bottom:10px;">
-          🛡️ 這裡建立或修改的舊出貨紀錄會直接標記為 <strong>✅ 已出貨（鎖定保護）</strong>，<strong>絕對不會扣除目前的即時庫存</strong>，也不會被每日 OPOR 同步覆蓋。
-        </div>
-        ${extraRows.length > 0 ? `<div class="yellow-callout">提醒：此單原本有多筆出貨批號，本表單載入第 1 筆（其餘 ${extraRows.length} 筆將自動保留）；若要逐筆修改所有批號，建議點下方「🔍 檢視／改零組件」。</div>` : ''}
-
-        <form id="form-admin-history">
-          <div class="form-row-4">
-            <div><label>PO 訂單號碼 *</label><input type="text" id="ah-po" class="input" value="${E.escapeHtml(editSc ? getOrderNo(editSc) : '')}" placeholder="如：4540151234" required /></div>
-            <div><label>PO LINE</label><input type="text" id="ah-line" class="input" value="${E.escapeHtml(editSc ? (editSc.poLine || '') : '1')}" placeholder="如：1" /></div>
-            <div><label>INVOICE（選填）</label><input type="text" id="ah-inv" class="input" value="${E.escapeHtml(editSc ? (editSc.invoiceNo || '') : '')}" placeholder="如：26-EX-088" /></div>
-            <div><label>出貨日期 *</label><input type="date" id="ah-due" class="input" value="${E.escapeHtml(editSc && /^\d{4}-\d{2}-\d{2}$/.test(editSc.dueDate || '') ? editSc.dueDate : localTodayStr(0))}" required /></div>
-          </div>
-
-          <div class="form-row-4">
-            <div><label>出貨成品型號 *</label><select id="ah-item" class="input" required>${itemOpts}</select></div>
-            <div><label>出貨數量 *</label><input type="number" id="ah-qty" class="input" min="0.0001" step="0.0001" value="${editSc ? E.roundQty(Number(editSc.qty) || 1) : 1}" required /></div>
-            <div><label>成品批號（如 WK-251015）*</label><div id="ah-lot-slot"></div></div>
-            <div><label>成品產出／進貨日</label><input type="text" id="ah-indate" class="input" value="${E.escapeHtml(firstRow ? (firstRow.inDate || '') : '')}" placeholder="YYYY-MM-DD" /></div>
-          </div>
-
-          <div class="form-row-3">
-            <div><label>接單日期（選填）</label><input type="date" id="ah-odate" class="input" value="${E.escapeHtml(editSc ? (editSc.orderDate || '') : '')}" /></div>
-            <div><label>成品進貨來源／備註（選填）</label><input type="text" id="ah-self-src" class="input" value="${E.escapeHtml(firstRow ? (firstRow.sourceNote || '') : '')}" placeholder="如：現場組裝、廠商外購" /></div>
-            <div><label>訂單備註（選填）</label><input type="text" id="ah-note" class="input" value="${E.escapeHtml(editSc ? (editSc.note || '') : '')}" placeholder="選填" /></div>
-          </div>
-
-          <div class="order-lines-box">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-              <strong style="font-size:0.85rem;">🔩 成品的組成零組件與進貨資料（零組件 / 進貨批號 / 進貨日 / 來源或廠商 / 用量）</strong>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-outline btn-sm" id="btn-ah-from-bom">🧩 依成品 BOM 帶入零組件</button>
-                <button type="button" class="btn btn-outline btn-sm" id="btn-ah-add-comp">＋ 新增一列零組件</button>
-              </div>
-            </div>
-            <div id="ah-comps-wrap"></div>
-          </div>
-
-          <button type="submit" class="btn btn-primary btn-block">${editSc ? '💾 儲存舊出貨紀錄修改（不動即時庫存）' : '💾 建檔歷史舊出貨資料（不動即時庫存）'}</button>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="filter-bar" style="margin-bottom:10px;">
-          <input type="text" id="ah-search" class="input" value="${E.escapeHtml(CState.histSearchKw || '')}" placeholder="🔍 搜尋舊單 PO、INVOICE、型號、成品批號或零組件批號..." autocomplete="off" style="min-width:250px; flex:1 1 280px;" />
-          <div class="chip-group">
-            <button type="button" class="chip ${(CState.histFilterMode || 'ALL_CLOSED') === 'ALL_CLOSED' ? 'active' : ''}" data-hmode="ALL_CLOSED">✅ 全部已出貨紀錄</button>
-            <button type="button" class="chip ${CState.histFilterMode === 'HIST' ? 'active' : ''}" data-hmode="HIST">📜 僅看手動補登舊單</button>
-          </div>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>出貨日</th>
-                <th>PO#LINE / INVOICE</th>
-                <th>出貨成品（批號）</th>
-                <th class="num">出貨數</th>
-                <th>零組件明細</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody id="ah-list-tbody"></tbody>
-          </table>
-        </div>
-      </div>`;
-
-    const itemSel = box.querySelector('#ah-item');
-    const qtyInp = box.querySelector('#ah-qty');
-    const inDateInp = box.querySelector('#ah-indate');
-    const selfSrcInp = box.querySelector('#ah-self-src');
-    const compsWrap = box.querySelector('#ah-comps-wrap');
-
-    const lotCombo = mountSearchCombo(box.querySelector('#ah-lot-slot'), {
-      allowCustom: true, required: true,
-      value: firstRow ? (firstRow.lotNo || '') : '',
-      placeholder: '選擇批號或直接手打舊批號',
-      options: getSmartLotOptions(itemSel.value, 'WH', true),
-      onChange: (val) => {
-        const info = findInboundInfoForLot(itemSel.value, val);
-        if (info) {
-          if (!inDateInp.value && info.inDate && info.inDate !== '--') inDateInp.value = info.inDate;
-          if (!selfSrcInp.value && info.sourceText) selfSrcInp.value = `${info.typeLabel}｜${info.sourceText}`;
-        }
-      }
-    });
-    itemSel.addEventListener('change', () => lotCombo.setOptions(getSmartLotOptions(itemSel.value, 'WH', true)));
-
-    const appendHistCompRow = (c = null) => {
-      const rowEl = document.createElement('div');
-      rowEl.className = 'comp-edit-row';
-      rowEl.innerHTML = `
-        <select class="input ahc-item">${compItemOpts}</select>
-        <div class="ahc-lot-slot"></div>
-        <input type="text" class="input ahc-date" value="${E.escapeHtml((c && c.inDate) || '')}" placeholder="進貨日" />
-        <input type="text" class="input ahc-src" value="${E.escapeHtml((c && c.sourceNote) || '')}" placeholder="進貨廠商／來源" />
-        <input type="number" class="input ahc-qty" min="0.0001" step="0.0001" value="${c ? c.qty : 1}" placeholder="用量" />
-        <button type="button" class="btn btn-danger btn-sm ahc-del">✕</button>`;
-
-      const cSel = rowEl.querySelector('.ahc-item');
-      const cDate = rowEl.querySelector('.ahc-date');
-      const cSrc = rowEl.querySelector('.ahc-src');
-      if (c && c.itemCode && selectHasValue(cSel, c.itemCode)) cSel.value = c.itemCode;
-
-      const cLotCombo = mountSearchCombo(rowEl.querySelector('.ahc-lot-slot'), {
-        allowCustom: true, value: (c && c.lotNo) || '', placeholder: '選批號或手打',
-        options: getSmartLotOptions(cSel.value, 'WH', true),
-        onChange: (val) => {
-          const info = findInboundInfoForLot(cSel.value, val);
-          if (info) {
-            if (info.inDate && info.inDate !== '--') cDate.value = info.inDate;
-            if (info.sourceText) cSrc.value = `${info.typeLabel}｜${info.sourceText}`;
-          }
-        }
-      });
-
-      cSel.addEventListener('change', () => cLotCombo.setOptions(getSmartLotOptions(cSel.value, 'WH', true)));
-      rowEl.querySelector('.ahc-del').addEventListener('click', () => rowEl.remove());
-      compsWrap.appendChild(rowEl);
-      scanAndEnhanceAllControls(rowEl);
-    };
-
-    if (firstRow && Array.isArray(firstRow.components) && firstRow.components.length) {
-      firstRow.components.forEach(appendHistCompRow);
-    }
-
-    box.querySelector('#btn-ah-add-comp').addEventListener('click', () => appendHistCompRow(null));
-    box.querySelector('#btn-ah-from-bom').addEventListener('click', () => {
-      const code = itemSel.value;
-      const bom = S.boms && S.boms[code];
-      if (!bom || !Array.isArray(bom.steps) || !bom.steps.length) {
-        return E.showToast(`型號 ${code} 尚未建立製程 BOM，請手動按「＋ 新增一列零組件」`, 'error');
-      }
-      const qBase = E.roundQty(parseNumOrExpr(qtyInp.value, 1));
-      const map = {};
-      bom.steps.forEach(st => {
-        (st.inputs || []).forEach(inp => {
-          if (inp.itemCode && Number(inp.qtyPerUnit) > 0) {
-            map[inp.itemCode] = E.roundQty((map[inp.itemCode] || 0) + E.roundQty(qBase * Number(inp.qtyPerUnit)));
-          }
-        });
-      });
-      const keys = Object.keys(map);
-      if (!keys.length) return E.showToast('此 BOM 無下階原料', 'error');
-      compsWrap.innerHTML = '';
-      keys.forEach(k => appendHistCompRow({ itemCode: k, lotNo: '', inDate: '', sourceNote: '', qty: map[k] }));
-      E.showToast(`已依 BOM 帶出 ${keys.length} 項零組件`, 'success');
-    });
-
-    const cancelEditBtn = box.querySelector('#ah-cancel-edit');
-    if (cancelEditBtn) {
-      cancelEditBtn.addEventListener('click', () => {
-        CState.histEditSchedId = null;
-        renderAdminHistory(box);
-      });
-    }
-
-    box.querySelector('#form-admin-history').addEventListener('submit', async e => {
-      e.preventDefault();
-      if (!resolveAllCalcInputs(box)) return;
-      const po = box.querySelector('#ah-po').value.trim();
-      const lineStr = box.querySelector('#ah-line').value.trim() || '1';
-      const inv = box.querySelector('#ah-inv').value.trim();
-      const due = box.querySelector('#ah-due').value || localTodayStr(0);
-      const code = itemSel.value;
-      const qty = E.roundQty(parseNumOrExpr(qtyInp.value, 0));
-      const lotNo = lotCombo.getValue();
-      if (!po || !code || qty <= 0 || !lotNo) {
-        return E.showToast('請完整填寫 PO、成品型號、數量與成品批號', 'error');
-      }
-
-      const compList = [];
-      for (const rEl of compsWrap.querySelectorAll('.comp-edit-row')) {
-        const cCode = rEl.querySelector('.ahc-item').value;
-        const cLotInp = rEl.querySelector('.ahc-lot-slot .wms-combo-input');
-        const cLot = cLotInp ? cLotInp.value.trim() : '';
-        const cDate = rEl.querySelector('.ahc-date').value.trim() || '--';
-        const cSrc = rEl.querySelector('.ahc-src').value.trim();
-        const cQty = E.roundQty(parseNumOrExpr(rEl.querySelector('.ahc-qty').value, 0));
-        if (cCode && cQty > 0) {
-          compList.push({ itemCode: cCode, lotNo: cLot || '未填批號', inDate: cDate, sourceNote: cSrc, qty: cQty });
-        }
-      }
-
-      const mainRow = {
-        itemCode: code,
-        lotNo,
-        inDate: inDateInp.value.trim() || due,
-        qty,
-        role: 'FG_STOCK',
-        sourceNote: selfSrcInp.value.trim(),
-        components: compList
-      };
-
-      const ts = serverNow();
-      let sid = editSid;
-      if (!sid) {
-        const base = `HIST-${sanitizeFirebaseKey(po)}-L${sanitizeFirebaseKey(lineStr)}${inv ? '-' + sanitizeFirebaseKey(inv) : ''}`;
-        sid = base; let dup = 2;
-        while (S.schedules && S.schedules[sid]) sid = `${base}-${dup++}`;
-      }
-
-      const it = S.items[code] || {};
-      const rec = {
-        ...(editSc || {}),
-        schedId: sid,
-        orderNo: po,
-        poNumber: po,
-        poLine: lineStr,
-        lineNo: Number(lineStr) || 1,
-        invoiceNo: inv,
-        orderDate: box.querySelector('#ah-odate').value || '',
-        poQty: (editSc && editSc.poQty) || qty,
-        drawingNo: it.drawingNo || (editSc && editSc.drawingNo) || '',
-        partNo: it.partNo || (editSc && editSc.partNo) || '',
-        itemCode: code,
-        qty,
-        shippedQty: qty,
-        preCloseShippedQty: qty,
-        dueDate: due,
-        priority: (editSc && editSc.priority) || 50,
-        status: 'CLOSED',
-        closeType: 'MANUAL_ADMIN',
-        closedAt: (editSc && editSc.closedAt) || ts,
-        closedReason: (editSc && editSc.closedReason) || '主控台補登歷史舊出貨',
-        manualOverride: true,
-        deductExempt: true,
-        materialBreakdown: [mainRow, ...extraRows],
-        snapshotAt: ts,
-        snapshotSource: 'MANUAL_HIST',
-        note: box.querySelector('#ah-note').value.trim(),
-        source: (editSc && editSc.source) || 'HIST_MANUAL',
-        updatedAt: ts
-      };
-
-      const logId = genId('LOGH'), qId = genId('QH');
-      const audit = {
-        logId, action: editSc ? 'HIST_EDIT' : 'HIST_CREATE', refTxId: sid,
-        operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: po,
-        reason: `${editSc ? '修改' : '補登'}歷史舊出貨 ${po}#${lineStr} ${code}×${qty}（含 ${compList.length} 件零組件，不動庫存）`,
-        serverTime: ts
-      };
-
-      try {
-        await commitMultiPath({
-          [`public_view/schedules/${sid}`]: rec,
-          [`private_console/audit_logs/${logId}`]: audit,
-          [`private_console/sync_queue/${qId}`]: audit,
-          'private_console/sync_flags/mirrorDirty': true
-        });
-        CState.histEditSchedId = null;
-        E.showToast(`已儲存歷史舊單：${po}（${code} × ${qty}）`, 'success');
-        renderAdminHistory(box);
-      } catch (err) { E.showToast('儲存失敗：' + err.message, 'error'); }
-    });
-
-    const searchInp = box.querySelector('#ah-search');
-    const debouncedAh = debounce(() => { CState.histLimit = 80; renderAdminHistoryTable(); }, 120);
-    searchInp.addEventListener('input', () => { CState.histSearchKw = searchInp.value; debouncedAh(); });
-    box.querySelectorAll('[data-hmode]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        CState.histFilterMode = btn.dataset.hmode;
-        CState.histLimit = 80;
-        box.querySelectorAll('[data-hmode]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        renderAdminHistoryTable();
-      });
-    });
-
-    scanAndEnhanceAllControls(box);
-    renderAdminHistoryTable();
-  }
-
-  /* ---------- 4.4 主控台：料號主檔 ---------- */
-  function renderAdminItems(box) {
-    box.innerHTML = `
-      <div class="card" style="margin-bottom:14px;">
-        <h4 style="margin:0 0 10px;">＋ 新增型號主檔（料號與圖號可擇一填或兩格都填）</h4>
-        <form id="form-admin-new-item">
-          <div class="form-row-4">
-            <div><label>型號代碼</label><input type="text" id="ai-code" class="input" placeholder="如 400-PAD" required autocomplete="off" /></div>
-            <div><label>品名規格</label><input type="text" id="ai-name" class="input" placeholder="如 400-PAD" autocomplete="off" /></div>
-            <div><label>料號（選填）</label><input type="text" id="ai-part" class="input" placeholder="如 P-40001" autocomplete="off" /></div>
-            <div><label>圖號（選填）</label><input type="text" id="ai-dwg" class="input" placeholder="如 DWG-400A" autocomplete="off" /></div>
-          </div>
-          <div id="ai-dup-warn" class="dup-warn-box hidden"></div>
-          <div class="form-row-5" style="margin-top:8px;">
-            <div>
-              <label>類別</label>
-              <select id="ai-type" class="input" data-no-search="1">
-                <option value="RAW">原料 RAW</option>
-                <option value="SEMI">半成品 SEMI</option>
-                <option value="FG">成品 FG</option>
-              </select>
-            </div>
-            <div><label>單位</label><input type="text" id="ai-unit" class="input" value="顆" /></div>
-            <div><label>🏬 庫房期初</label><input type="number" id="ai-wh-init" class="input" value="0" /></div>
-            <div><label>🏭 現場期初</label><input type="number" id="ai-fl-init" class="input" value="0" /></div>
-            <div><label>安全庫存</label><input type="number" id="ai-safe" class="input" value="20" /></div>
-          </div>
-          <div style="display:flex; gap:8px; align-items:flex-end; margin-top:8px; flex-wrap:wrap;">
-            <div style="flex:1 1 240px;"><label>備註</label><input type="text" id="ai-note" class="input" placeholder="選填" /></div>
-            <button type="submit" class="btn btn-primary">＋ 建立型號</button>
-          </div>
-        </form>
-      </div>
-
-      <div class="card">
-        <div class="filter-bar" style="margin-bottom:10px;">
-          <input type="text" id="admin-item-search" class="input" value="${E.escapeHtml(CState.itemSearchKw)}" placeholder="🔍 搜尋型號、品名、料號、圖號..." autocomplete="off" />
-          <div class="chip-group" id="admin-item-type-chips">
-            <button type="button" class="chip ${CState.itemTypeFilter === 'ALL' ? 'active' : ''}" data-itype="ALL">全部</button>
-            <button type="button" class="chip ${CState.itemTypeFilter === 'RAW' ? 'active' : ''}" data-itype="RAW">原料 RAW</button>
-            <button type="button" class="chip ${CState.itemTypeFilter === 'SEMI' ? 'active' : ''}" data-itype="SEMI">半成品 SEMI</button>
-            <button type="button" class="chip ${CState.itemTypeFilter === 'FG' ? 'active' : ''}" data-itype="FG">成品 FG</button>
-            <button type="button" class="chip ${CState.itemTypeFilter === 'ARCHIVED' ? 'active' : ''}" data-itype="ARCHIVED">已停用</button>
-          </div>
-        </div>
-        <div id="admin-items-count" class="muted" style="font-size:0.83rem; margin-bottom:8px;"></div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>型號 / 品名</th><th>料號 / 圖號</th><th>類別</th><th class="num">期初（庫/現）</th><th class="num">安全量</th><th>操作</th></tr></thead>
-            <tbody id="admin-items-tbody"></tbody>
-          </table>
-        </div>
-      </div>`;
-
-    const codeInp = box.querySelector('#ai-code');
-    const partInp = box.querySelector('#ai-part');
-    const dwgInp = box.querySelector('#ai-dwg');
-    const dupWarnEl = box.querySelector('#ai-dup-warn');
-
-    const checkDuplicateLive = debounce(() => {
-      const cVal = codeInp.value.trim();
-      const pVal = partInp.value.trim();
-      const dVal = dwgInp.value.trim();
-      if (cVal.length < 2 && pVal.length < 2 && dVal.length < 2) {
-        dupWarnEl.classList.add('hidden');
-        return;
-      }
-      const fc = normalizeFuzzy(cVal), fp = normalizeFuzzy(pVal), fd = normalizeFuzzy(dVal);
-      const hits = [];
-      Object.values(S.items || {}).forEach(it => {
-        if (!it) return;
-        const ic = normalizeFuzzy(it.code);
-        const ip = normalizeFuzzy(it.partNo || '');
-        const id = normalizeFuzzy(it.drawingNo || '');
-        const isExact = (fc && ic === fc) || (fp && ip && ip === fp) || (fd && id && id === fd);
-        const isTypo = Boolean(cVal && isLikelyTypoPair(cVal, it.code));
-        const isSimilar = (fc && fc.length >= 2 && ic.includes(fc)) ||
-                          (fp && fp.length >= 2 && ip && ip.includes(fp)) ||
-                          (fd && fd.length >= 2 && id && id.includes(fd));
-        if (isExact || isTypo || isSimilar) hits.push({ it, isExact, isTypo });
-      });
-
-      if (hits.length === 0) {
-        dupWarnEl.classList.add('hidden');
-        return;
-      }
-      hits.sort((a, b) => ((b.isExact ? 2 : (b.isTypo ? 1 : 0)) - (a.isExact ? 2 : (a.isTypo ? 1 : 0))));
-      const hasExact = hits.some(h => h.isExact);
-      const hasTypo = hits.some(h => h.isTypo);
-      const preview = hits.slice(0, 5).map(({ it, isExact, isTypo }) => {
-        const tag = isExact ? '【完全重複】' : (isTypo ? '【疑似拼字差1-2碼】' : '相似');
-        const arch = it.archived ? '(已停用)' : '';
-        return `<strong>${E.escapeHtml(it.code)}</strong>${arch}${formatItemSpecInline(it)} <span class="muted">${tag}</span>`;
-      }).join(' ｜ ');
-      dupWarnEl.className = `dup-warn-box ${(hasExact || hasTypo) ? 'is-danger' : ''}`;
-      dupWarnEl.innerHTML = `${hasExact ? '🚨 <strong>資料庫已有完全相同的建檔</strong>' : (hasTypo ? '🚨 <strong>疑似拼字誤差，請核對是否應使用既有型號</strong>' : '⚠️ <strong>資料庫已有相似建檔，請確認是否重複</strong>')}：${preview}${hits.length > 5 ? ` ...等共 ${hits.length} 項` : ''}`;
-      dupWarnEl.classList.remove('hidden');
-    }, 100);
-
-    [codeInp, partInp, dwgInp].forEach(el => el.addEventListener('input', checkDuplicateLive));
-
-    box.querySelector('#form-admin-new-item').addEventListener('submit', async e => {
-      e.preventDefault();
-      if (!resolveAllCalcInputs(box)) return;
-      const code = sanitizeFirebaseKey(codeInp.value);
-      if (!code) return E.showToast('請輸入有效型號代碼', 'error');
-      if (S.items && S.items[code]) return E.showToast(`型號「${code}」已存在，請直接用下方搜尋編輯`, 'error');
-
-      const typoHits = Object.keys(S.items || {}).filter(k => S.items[k] && !S.items[k].archived && isLikelyTypoPair(code, k));
-      if (typoHits.length > 0) {
-        const ok = confirm(`⚠️ 拼字防呆提醒：欲建立的型號「${code}」與既有型號「${typoHits.join('、')}」非常相似（僅差 1~2 個英文字母）。\n\n確定這是一個全新不同料號、不是拼字誤差嗎？`);
-        if (!ok) return;
-      }
-
-      const ts = serverNow(), logId = genId('LOGI'), qId = genId('QI');
-      const rec = {
-        code,
-        name: box.querySelector('#ai-name').value.trim() || code,
-        type: box.querySelector('#ai-type').value,
-        unit: box.querySelector('#ai-unit').value.trim() || '顆',
-        partNo: partInp.value.trim(),
-        drawingNo: dwgInp.value.trim(),
-        whInitialQty: E.roundQty(parseNumOrExpr(box.querySelector('#ai-wh-init').value, 0)),
-        initialQty: E.roundQty(parseNumOrExpr(box.querySelector('#ai-fl-init').value, 0)),
-        safetyStock: E.roundQty(parseNumOrExpr(box.querySelector('#ai-safe').value, 20)),
-        note: box.querySelector('#ai-note').value.trim(),
-        archived: false,
-        updatedAt: ts
-      };
-      const audit = { logId, action: 'ITEM_CREATE', refTxId: code, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: code, reason: `新增型號主檔 ${code}`, serverTime: ts };
-      try {
-        await commitMultiPath({
-          [`public_view/items/${code}`]: rec,
-          [`private_console/audit_logs/${logId}`]: audit,
-          [`private_console/sync_queue/${qId}`]: audit,
-          'private_console/sync_flags/itemsDirty': true,
-          'private_console/sync_flags/mirrorDirty': true
-        });
-        E.showToast(`已建立型號：${code}`, 'success');
-        renderAdminItems(box);
-      } catch (err) { E.showToast('建立失敗：' + err.message, 'error'); }
-    });
-
-    const searchInp = box.querySelector('#admin-item-search');
-    const debouncedItems = debounce(() => renderAdminItemsTable(), 100);
-    searchInp.addEventListener('input', () => {
-      CState.itemSearchKw = searchInp.value;
-      debouncedItems();
-    });
-    box.querySelectorAll('[data-itype]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        CState.itemTypeFilter = btn.dataset.itype;
-        box.querySelectorAll('[data-itype]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        renderAdminItemsTable();
-      });
-    });
-
-    scanAndEnhanceAllControls(box);
-    renderAdminItemsTable();
-  }
-
-  function renderAdminItemsTable() {
-    const tbody = document.getElementById('admin-items-tbody');
-    const countEl = document.getElementById('admin-items-count');
-    if (!tbody) return;
-
-    const allItems = Object.values(S.items || {}).filter(Boolean).sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    const kw = CState.itemSearchKw.trim();
-    const tf = CState.itemTypeFilter || 'ALL';
-
-    const filtered = allItems.filter(it => {
-      if (tf === 'ARCHIVED') { if (!it.archived) return false; }
-      else {
-        if (it.archived) return false;
-        if (tf !== 'ALL' && it.type !== tf) return false;
-      }
-      if (kw) {
-        const hay = `${it.code} ${it.name || ''} ${it.partNo || ''} ${it.drawingNo || ''} ${it.note || ''} ${it.type || ''}`;
-        if (!matchMultiKeywords(hay, kw)) return false;
-      }
-      return true;
-    });
-
-    if (countEl) {
-      countEl.innerHTML = `顯示 <strong>${filtered.length}</strong> / 共 ${allItems.length} 項主檔${kw ? `（關鍵字：「${E.escapeHtml(kw)}」）` : ''}`;
-    }
-
-    if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">查無符合條件的料號主檔（可放心在上方建立新型號）。</td></tr>`;
-      return;
-    }
-
-    const typeCls = { FG: 'badge-fg', SEMI: 'badge-semi', RAW: 'badge-raw' };
-
-    tbody.innerHTML = filtered.map(it => `
-      <tr>
-        <td>
-          <strong>${E.escapeHtml(it.code)}</strong>
-          ${it.whManagedByExcel ? `<span class="badge badge-blue" title="由 NAS TB庫房帳每日自動同步託管">Excel託管</span>` : ''}
-          ${it.archived ? `<span class="badge badge-red">已停用</span>` : ''}
-          <div class="muted" style="font-size:0.8rem;">${E.escapeHtml(it.name || it.code)}</div>
-        </td>
-        <td style="font-size:0.82rem;">
-          <div>料：<strong>${E.escapeHtml(it.partNo || '--')}</strong></div>
-          <div>圖：<strong>${E.escapeHtml(it.drawingNo || '--')}</strong></div>
-        </td>
-        <td><span class="badge ${typeCls[it.type] || 'badge-raw'}">${E.escapeHtml(it.type || 'RAW')}</span></td>
-        <td class="num">${E.roundQty(Number(it.whInitialQty) || 0)} / ${E.roundQty(Number(it.initialQty) || 0)}</td>
-        <td class="num">${E.roundQty(Number(it.safetyStock) || 0)}</td>
-        <td style="white-space:nowrap;">
-          <button type="button" class="btn btn-outline btn-sm" data-edit-item="${E.escapeHtml(it.code)}">✏️ 編輯</button>
-          <button type="button" class="btn btn-outline btn-sm" data-rename-item="${E.escapeHtml(it.code)}">🔄 改號</button>
-          <button type="button" class="btn ${it.archived ? 'btn-success' : 'btn-danger'} btn-sm" data-arch-item="${E.escapeHtml(it.code)}">${it.archived ? '啟用' : '停用'}</button>
-        </td>
-      </tr>`).join('');
-
-    tbody.querySelectorAll('[data-edit-item]').forEach(b => b.addEventListener('click', () => openEditItemModal(b.dataset.editItem)));
-    tbody.querySelectorAll('[data-rename-item]').forEach(b => b.addEventListener('click', () => openRenameItemModal(b.dataset.renameItem)));
-    tbody.querySelectorAll('[data-arch-item]').forEach(b => b.addEventListener('click', () => toggleArchiveItem(b.dataset.archItem)));
-  }
-
-  function openEditItemModal(code) {
-    const it = S.items && S.items[code];
-    if (!it) return;
-    const wrap = document.createElement('div');
-    wrap.className = 'wms-modal-backdrop';
-    wrap.innerHTML = `
-      <div class="wms-modal">
-        <h3>✏️ 編輯型號主檔：${E.escapeHtml(code)}</h3>
-        <div class="form-row-2">
-          <div><label>品名規格</label><input type="text" id="ei-name" class="input" value="${E.escapeHtml(it.name || code)}" /></div>
-          <div>
-            <label>類別</label>
-            <select id="ei-type" class="input" data-no-search="1">
-              <option value="RAW" ${it.type === 'RAW' ? 'selected' : ''}>原料 RAW</option>
-              <option value="SEMI" ${it.type === 'SEMI' ? 'selected' : ''}>半成品 SEMI</option>
-              <option value="FG" ${it.type === 'FG' ? 'selected' : ''}>成品 FG</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row-2">
-          <div><label>料號</label><input type="text" id="ei-part" class="input" value="${E.escapeHtml(it.partNo || '')}" /></div>
-          <div><label>圖號</label><input type="text" id="ei-dwg" class="input" value="${E.escapeHtml(it.drawingNo || '')}" /></div>
-        </div>
-        <div class="form-row-4">
-          <div><label>單位</label><input type="text" id="ei-unit" class="input" value="${E.escapeHtml(it.unit || '顆')}" /></div>
-          <div><label>庫房期初</label><input type="number" id="ei-wh" class="input" value="${Number(it.whInitialQty) || 0}" /></div>
-          <div><label>現場期初</label><input type="number" id="ei-fl" class="input" value="${Number(it.initialQty) || 0}" /></div>
-          <div><label>安全庫存</label><input type="number" id="ei-safe" class="input" value="${Number(it.safetyStock) || 0}" /></div>
-        </div>
-        <div class="form-row"><label>備註</label><input type="text" id="ei-note" class="input" value="${E.escapeHtml(it.note || '')}" /></div>
-        <div class="wms-modal-actions">
-          <button type="button" class="btn btn-outline" id="ei-cancel">取消</button>
-          <button type="button" class="btn btn-primary" id="ei-save">💾 儲存變更</button>
-        </div>
-      </div>`;
-
-    document.body.appendChild(wrap);
-    scanAndEnhanceAllControls(wrap);
-    const close = () => wrap.remove();
-    wrap.querySelector('#ei-cancel').addEventListener('click', close);
-    wrap.querySelector('#ei-save').addEventListener('click', async () => {
-      if (!resolveAllCalcInputs(wrap)) return;
-      const ts = serverNow(), logId = genId('LOGI'), qId = genId('QI');
-      const next = {
-        ...it,
-        name: wrap.querySelector('#ei-name').value.trim() || code,
-        type: wrap.querySelector('#ei-type').value,
-        partNo: wrap.querySelector('#ei-part').value.trim(),
-        drawingNo: wrap.querySelector('#ei-dwg').value.trim(),
-        unit: wrap.querySelector('#ei-unit').value.trim() || '顆',
-        whInitialQty: E.roundQty(parseNumOrExpr(wrap.querySelector('#ei-wh').value, 0)),
-        initialQty: E.roundQty(parseNumOrExpr(wrap.querySelector('#ei-fl').value, 0)),
-        safetyStock: E.roundQty(parseNumOrExpr(wrap.querySelector('#ei-safe').value, 0)),
-        note: wrap.querySelector('#ei-note').value.trim(),
-        updatedAt: ts
-      };
-      const audit = { logId, action: 'ITEM_EDIT', refTxId: code, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: code, reason: `更新型號主檔 ${code}`, serverTime: ts };
-      try {
-        await commitMultiPath({
-          [`public_view/items/${code}`]: next,
-          [`private_console/audit_logs/${logId}`]: audit,
-          [`private_console/sync_queue/${qId}`]: audit,
-          'private_console/sync_flags/itemsDirty': true,
-          'private_console/sync_flags/mirrorDirty': true
-        });
-        close();
-        E.showToast(`已更新型號 ${code}`, 'success');
-      } catch (err) { E.showToast('更新失敗：' + err.message, 'error'); }
-    });
-  }
-
-  async function openRenameItemModal(oldCode) {
-    const it = S.items && S.items[oldCode];
-    if (!it) return;
-    const newRaw = prompt(`將型號「${oldCode}」全面改名為新代碼（將同步更新 BOM、排程、用料與零組件快照、流水帳）：`, oldCode);
-    if (!newRaw) return;
-    const newCode = sanitizeFirebaseKey(newRaw);
-    if (!newCode || newCode === oldCode) return;
-    if (S.items[newCode]) return E.showToast(`目標代碼「${newCode}」已存在，若要整併請至「🩺 帳務健檢與修復」合併`, 'error');
-
-    const ts = serverNow(), updates = {};
-    updates[`public_view/items/${newCode}`] = { ...it, code: newCode, updatedAt: ts };
-    updates[`public_view/items/${oldCode}`] = null;
-
-    Object.entries(S.boms || {}).forEach(([bk, bom]) => {
-      if (!bom) return;
-      let changed = false;
-      const nextSteps = (bom.steps || []).map(st => ({
-        ...st,
-        inputs: (st.inputs || []).map(inp => {
-          if (inp.itemCode === oldCode) { changed = true; return { ...inp, itemCode: newCode }; }
-          return inp;
-        })
-      }));
-      if (bk === oldCode) {
-        updates[`public_view/boms/${newCode}`] = { ...bom, itemCode: newCode, steps: nextSteps, updatedAt: ts };
-        updates[`public_view/boms/${oldCode}`] = null;
-      } else if (changed) {
-        updates[`public_view/boms/${bk}/steps`] = nextSteps;
-      }
-    });
-
-    Object.entries(S.schedules || {}).forEach(([sid, sc]) => {
-      if (!sc) return;
-      if (sc.itemCode === oldCode) updates[`public_view/schedules/${sid}/itemCode`] = newCode;
-      if (Array.isArray(sc.materialBreakdown)) {
-        let mbChanged = false;
-        const nextMb = sc.materialBreakdown.map(r => {
-          if (!r) return r;
-          let rowChanged = r.itemCode === oldCode;
-          let nextComps = r.components;
-          if (Array.isArray(r.components) && r.components.some(c => c && c.itemCode === oldCode)) {
-            rowChanged = true;
-            nextComps = r.components.map(c => (c && c.itemCode === oldCode) ? { ...c, itemCode: newCode } : c);
-          }
-          if (rowChanged) {
-            mbChanged = true;
-            const copy = { ...r, itemCode: r.itemCode === oldCode ? newCode : r.itemCode };
-            if (nextComps !== undefined) copy.components = nextComps;
-            return copy;
-          }
-          return r;
-        });
-        if (mbChanged) updates[`public_view/schedules/${sid}/materialBreakdown`] = nextMb;
-      }
-    });
-
-    Object.entries(S.transactions || {}).forEach(([tid, tx]) => {
-      if (!tx) return;
-      if (tx.itemCode === oldCode) updates[`public_view/transactions/${tid}/itemCode`] = newCode;
-      if (Array.isArray(tx.consumedLots) && tx.consumedLots.some(c => c.itemCode === oldCode)) {
-        updates[`public_view/transactions/${tid}/consumedLots`] = tx.consumedLots.map(c => c.itemCode === oldCode ? { ...c, itemCode: newCode } : c);
-      }
-    });
-
-    const logId = genId('LOGR'), qId = genId('QR');
-    const audit = { logId, action: 'ITEM_RENAME', refTxId: `${oldCode}->${newCode}`, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: newCode, reason: `型號改號：${oldCode} ➔ ${newCode}`, serverTime: ts };
-    updates[`private_console/audit_logs/${logId}`] = audit;
-    updates[`private_console/sync_queue/${qId}`] = audit;
-    updates['private_console/sync_flags/itemsDirty'] = true;
-    updates['private_console/sync_flags/mirrorDirty'] = true;
-
-    try {
-      await commitMultiPath(updates);
-      E.showToast(`已完成全面改號（含零組件追溯快照）：${oldCode} ➔ ${newCode}`, 'success');
-    } catch (err) { E.showToast('改號失敗：' + err.message, 'error'); }
-  }
-
-  async function toggleArchiveItem(code) {
-    const it = S.items && S.items[code];
-    if (!it) return;
-    const nextArch = !Boolean(it.archived);
-    if (!confirm(`確定${nextArch ? '停用' : '重新啟用'}型號「${code}」？`)) return;
-    const ts = serverNow(), logId = genId('LOGI'), qId = genId('QI');
-    const audit = { logId, action: nextArch ? 'ITEM_ARCHIVE' : 'ITEM_RESTORE', refTxId: code, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: code, reason: nextArch ? '停用型號' : '重新啟用型號', serverTime: ts };
-    try {
-      await commitMultiPath({
-        [`public_view/items/${code}/archived`]: nextArch,
-        [`public_view/items/${code}/updatedAt`]: ts,
-        [`private_console/audit_logs/${logId}`]: audit,
-        [`private_console/sync_queue/${qId}`]: audit,
-        'private_console/sync_flags/itemsDirty': true
-      });
-      E.showToast(`已${nextArch ? '停用' : '啟用'}型號 ${code}`, 'success');
-    } catch (err) { E.showToast('操作失敗：' + err.message, 'error'); }
-  }
-
-  /* ---------- 4.5 主控台：白名單與操作履歷 ---------- */
-  function renderAdminWhitelist(box) {
-    const list = Object.entries(CState.whitelist || {}).map(([k, v]) => ({ key: k, ...(v || {}) }));
-    box.innerHTML = `
-      <div class="card" style="margin-bottom:14px;">
-        <h4 style="margin:0 0 10px;">＋ 新增授權人員 Gmail</h4>
-        <form id="form-wl-add">
-          <div class="form-row-4">
-            <div><label>Google Email</label><input type="email" id="wl-email" class="input" placeholder="user@gmail.com" required /></div>
-            <div><label>顯示名稱／稱呼</label><input type="text" id="wl-alias" class="input" placeholder="如：王小明" required /></div>
-            <div>
-              <label>權限角色</label>
-              <select id="wl-role" class="input" data-no-search="1">
-                <option value="operator">現場操作員 (operator)</option>
-                <option value="admin">系統管理員 (admin)</option>
-              </select>
-            </div>
-            <div style="display:flex; align-items:flex-end;"><button type="submit" class="btn btn-primary btn-block">＋ 加入白名單</button></div>
-          </div>
-        </form>
-      </div>
-      <div class="card">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>Email</th><th>名稱</th><th>角色</th><th>狀態</th><th>操作</th></tr></thead>
-            <tbody>
-              ${list.length === 0 ? `<tr><td colspan="5" class="empty-state">尚無白名單紀錄。</td></tr>` : list.map(u => `
-                <tr>
-                  <td><strong>${E.escapeHtml(u.email || u.key.replace(/,/g, '.'))}</strong></td>
-                  <td>${E.escapeHtml(u.alias || '--')}</td>
-                  <td><span class="badge ${u.role === 'admin' ? 'badge-blue' : 'badge-green'}">${E.escapeHtml(u.role || 'operator')}</span></td>
-                  <td>${u.active === false ? '<span class="badge badge-red">停用</span>' : '<span class="badge badge-green">啟用</span>'}</td>
-                  <td>
-                    <button type="button" class="btn btn-outline btn-sm" data-wl-toggle="${E.escapeHtml(u.key)}">${u.active === false ? '啟用' : '停用'}</button>
-                    <button type="button" class="btn btn-danger btn-sm" data-wl-del="${E.escapeHtml(u.key)}">移除</button>
-                  </td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-
-    box.querySelector('#form-wl-add').addEventListener('submit', async e => {
-      e.preventDefault();
-      const email = box.querySelector('#wl-email').value.trim().toLowerCase();
-      const alias = box.querySelector('#wl-alias').value.trim();
-      const role = box.querySelector('#wl-role').value;
-      const key = emailToKey(email);
-      if (!email || !alias) return;
-      const ts = serverNow();
-      try {
-        await commitMultiPath({
-          [`private_console/whitelist/${key}`]: { email, alias, role, active: true, updatedAt: ts }
-        });
-        E.showToast(`已新增授權帳號：${alias}`, 'success');
-        renderAdminWhitelist(box);
-      } catch (err) { E.showToast('新增失敗：' + err.message, 'error'); }
-    });
-
-    box.querySelectorAll('[data-wl-toggle]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const k = btn.dataset.wlToggle;
-        const cur = CState.whitelist[k];
-        if (!cur) return;
-        await commitMultiPath({ [`private_console/whitelist/${k}/active`]: cur.active === false });
-        renderAdminWhitelist(box);
-      });
-    });
-    box.querySelectorAll('[data-wl-del]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const k = btn.dataset.wlDel;
-        if (!confirm('確定移除此白名單帳號？')) return;
-        await commitMultiPath({ [`private_console/whitelist/${k}`]: null });
-        renderAdminWhitelist(box);
-      });
-    });
-  }
-
-  function renderAdminAudit(box) {
-    const logs = Object.values(CState.auditLogs || {})
-      .filter(Boolean)
-      .sort((a, b) => (Number(b.serverTime) || 0) - (Number(a.serverTime) || 0))
-      .slice(0, 150);
-
-    const fmtTs = (t) => {
-      if (!t || typeof t !== 'number') return '--';
-      const d = new Date(t);
-      const pad = n => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    };
-
-    box.innerHTML = `
-      <div class="card">
-        <h4 style="margin:0 0 10px;">🕵️ 最近 ${logs.length} 筆系統與自動同步操作履歷</h4>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th>時間</th><th>動作</th><th>關聯單號</th><th>操作者</th><th>說明 / 原因</th></tr></thead>
-            <tbody>
-              ${logs.length === 0 ? `<tr><td colspan="5" class="empty-state">尚無操作履歷。</td></tr>` : logs.map(l => `
-                <tr>
-                  <td style="white-space:nowrap;">${fmtTs(l.serverTime)}</td>
-                  <td><span class="badge badge-blue">${E.escapeHtml(l.action || '--')}</span></td>
-                  <td><code>${E.escapeHtml(l.refTxId || '--')}</code></td>
-                  <td><strong>${E.escapeHtml(l.operatorAlias || '--')}</strong><div class="muted" style="font-size:0.74rem;">${E.escapeHtml(l.operatorEmail || '')}</div></td>
-                  <td>${E.escapeHtml(l.reason || '--')}</td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
-      </div>`;
-  }
-
-  /* ==================== 5. 登入驗證、權限切換與即時監聽 ==================== */
-  function updateAuthUi() {
-    const isAuth = Boolean(S.auth && S.auth.isAuthorized);
-    const isAdmin = isAuth && S.auth.role === 'admin';
-
-    const loginBtn = document.getElementById('btn-login-console');
-    const userBox = document.getElementById('auth-user-box');
-    const roleBadge = document.getElementById('auth-role-badge');
-    const aliasEl = document.getElementById('auth-user-alias');
-
-    if (loginBtn) loginBtn.classList.toggle('hidden', isAuth);
-    if (userBox) userBox.classList.toggle('hidden', !isAuth);
-    if (roleBadge) roleBadge.textContent = isAdmin ? '管理員' : '操作員';
-    if (aliasEl) aliasEl.textContent = (S.auth && (S.auth.alias || S.auth.email)) || '--';
-
-    document.querySelectorAll('.console-only').forEach(el => el.classList.toggle('hidden', !isAuth));
-    document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin));
-
-    if (S.ui.activeTab === 'bom') renderBomConsole();
-    else if (S.ui.activeTab === 'field') renderFieldPanel();
-    else if (S.ui.activeTab === 'ledger') renderLedgerPanel();
-    else if (S.ui.activeTab === 'admin') renderAdminPanel();
-    else if (S.ui.activeTab === 'calendar') renderCalendarPanel();
-  }
-
-  function attachPrivateListeners() {
-    if (CState.listenersAttached || S.isDemoMode) return;
-    ensureFirebaseRefs();
-    if (!S.db) return;
-    CState.listenersAttached = true;
-
-    S.db.ref('private_console/whitelist').on('value', snap => {
-      CState.whitelist = snap.val() || {};
-      if (S.ui.activeTab === 'admin' && CState.adminSubTab === 'whitelist') renderAdminPanel();
-    });
-    S.db.ref('private_console/audit_logs').limitToLast(200).on('value', snap => {
-      CState.auditLogs = snap.val() || {};
-      invalidateAuditIndex();
-      if (S.ui.activeTab === 'admin' && CState.adminSubTab === 'audit') renderAdminPanel();
-    });
-  }
-
-  function detachPrivateListeners() {
-    if (!CState.listenersAttached) return;
-    CState.listenersAttached = false;
-    try {
-      if (S.db) {
-        S.db.ref('private_console/whitelist').off();
-        S.db.ref('private_console/audit_logs').off();
-      }
-    } catch {}
-    CState.whitelist = {};
-    CState.auditLogs = {};
-    invalidateAuditIndex();
-  }
-
-  async function verifyUserAuthorization(user) {
-    if (!user || !user.email) {
-      S.auth = { isAuthorized: false, email: '', alias: '', role: 'viewer' };
-      detachPrivateListeners();
-      updateAuthUi();
-      return;
-    }
-    if (CState.isVerifyingAuth) return;
-    CState.isVerifyingAuth = true;
-
-    try {
-      ensureFirebaseRefs();
-      const key = emailToKey(user.email);
-      const snap = await S.db.ref(`private_console/whitelist/${key}`).once('value');
-      const rec = snap.val();
-      if (!rec || rec.active === false) {
-        E.showToast(`帳號 ${user.email} 不在授權白名單中`, 'error');
-        await S.authInstance.signOut();
-        S.auth = { isAuthorized: false, email: '', alias: '', role: 'viewer' };
-        detachPrivateListeners();
-      } else {
-        S.auth = {
-          isAuthorized: true,
-          email: user.email,
-          alias: rec.alias || user.displayName || user.email.split('@')[0],
-          role: rec.role === 'admin' ? 'admin' : 'operator'
-        };
-        attachPrivateListeners();
-        checkAndAutoCloseSchedules();
-      }
-    } catch (err) {
-      E.showToast('驗證權限失敗：' + err.message, 'error');
-      S.auth = { isAuthorized: false, email: '', alias: '', role: 'viewer' };
-    } finally {
-      CState.isVerifyingAuth = false;
-      updateAuthUi();
-    }
-  }
-
-  async function handleLogin() {
-    if (S.isDemoMode) {
-      S.auth = { isAuthorized: true, email: 'demo@local', alias: '展示管理員', role: 'admin' };
-      updateAuthUi();
-      E.showToast('已進入本機展示管理員模式', 'success');
-      return;
-    }
-    ensureFirebaseRefs();
-    if (!S.authInstance) return E.showToast('Firebase 驗證模組尚未就緒', 'error');
-    const provider = new firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    try {
-      const res = await S.authInstance.signInWithPopup(provider);
-      if (res && res.user) await verifyUserAuthorization(res.user);
-    } catch (err) {
-      if (err && err.code === 'auth/popup-blocked') {
-        try { await S.authInstance.signInWithRedirect(provider); } catch (e2) { E.showToast('登入失敗：' + e2.message, 'error'); }
-      } else if (err && err.code !== 'auth/popup-closed-by-user') {
-        E.showToast('登入失敗：' + err.message, 'error');
-      }
-    }
-  }
-
-  async function handleLogout() {
-    if (!S.isDemoMode && S.authInstance) {
-      try { await S.authInstance.signOut(); } catch {}
-    }
-    S.auth = { isAuthorized: false, email: '', alias: '', role: 'viewer' };
-    detachPrivateListeners();
-    updateAuthUi();
-    if (['field', 'ledger', 'admin'].includes(S.ui.activeTab)) switchTabSafe('inventory');
-    E.showToast('已登出主控台', 'info');
-  }
-
-  function initAuthBindings() {
-    const loginBtn = document.getElementById('btn-login-console');
-    const logoutBtn = document.getElementById('btn-logout-console');
-    if (loginBtn && loginBtn.dataset.authBound !== '1') {
-      loginBtn.dataset.authBound = '1';
-      loginBtn.addEventListener('click', handleLogin);
-    }
-    if (logoutBtn && logoutBtn.dataset.authBound !== '1') {
-      logoutBtn.dataset.authBound = '1';
-      logoutBtn.addEventListener('click', handleLogout);
-    }
-
-    if (!S.isDemoMode) {
-      ensureFirebaseRefs();
-      if (S.authInstance && !S.authInstance.__wmsListening) {
-        S.authInstance.__wmsListening = true;
-        S.authInstance.onAuthStateChanged(user => verifyUserAuthorization(user));
-      }
-    }
-  }
-
-  /* ==================== 6. 按需渲染生命週期與全站事件同步 ==================== */
-  let publicSyncTimer = null;
-
-  function attachPublicSyncWatcher() {
-    if (S.isDemoMode || CState.publicWatcherAttached) return;
-    ensureFirebaseRefs();
-    if (!S.db) return;
-    CState.publicWatcherAttached = true;
-
-    const triggerSync = () => {
-      clearTimeout(publicSyncTimer);
-      publicSyncTimer = setTimeout(() => {
-        invalidateIndexes();
-        if (typeof E.recomputeAndRender === 'function') {
-          try { E.recomputeAndRender(); } catch {}
-        }
-        onDataUpdated();
-      }, 150);
-    };
-
-    ['items', 'boms', 'schedules', 'transactions'].forEach(branch => {
-      S.db.ref(`public_view/${branch}`).on('value', snap => {
-        S[branch] = snap.val() || {};
-        triggerSync();
-      });
-    });
-
-    S.db.ref('public_view/system_meta').on('value', snap => {
-      CState.systemMeta = snap.val() || {};
-      renderSyncHealthBadges();
-    });
-  }
-
-  function activateCalendarTabExplicitly() {
-    ensureCalendarTabAndPanel();
-    document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === 'calendar'));
-    document.querySelectorAll('.mnav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === 'calendar'));
-    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-calendar'));
-    if (S.ui) S.ui.activeTab = 'calendar';
-    CState.dirtyTabs.delete('calendar');
-    renderCalendarPanel();
-    scrollActiveNavIntoView('calendar');
-  }
-
-  function onTabChanged(tabName) {
-    CState.dirtyTabs.delete(tabName);
-    scrollActiveNavIntoView(tabName);
-    if (tabName === 'inventory') initSmartInventorySearch();
-    else if (tabName === 'readiness') renderUnifiedReadinessPanel();
-    else if (tabName === 'calendar') activateCalendarTabExplicitly();
-    else if (tabName === 'trace') setTimeout(() => enhanceTracePanelWithOrderHistory(true), 50);
-    else if (tabName === 'bom') renderBomConsole();
-    else if (tabName === 'field') renderFieldPanel();
-    else if (tabName === 'ledger') renderLedgerPanel();
-    else if (tabName === 'admin') renderAdminPanel();
-  }
-
-  function onDataUpdated() {
-    attachPublicSyncWatcher();
-    invalidateIndexes();
-
-    const allocMap = computeGlobalOrderMaterialAllocations(false);
-    renderSyncHealthBadges();
-    renderShipReminderBar(allocMap);
-
-    // 按需渲染：僅重繪當前作用中的分頁，其餘分頁標記為待更新
-    const active = (S.ui && S.ui.activeTab) || 'inventory';
-    ['inventory', 'readiness', 'calendar', 'trace', 'bom', 'field', 'ledger', 'admin'].forEach(t => {
-      if (t !== active) CState.dirtyTabs.add(t);
-    });
-
-    if (active === 'inventory') {
-      enhanceAndFilterInventoryTable();
-    } else if (active === 'readiness') {
-      renderUnifiedReadinessPanel(CState.readinessUseScrapRate ? null : allocMap);
-    } else if (active === 'calendar') {
-      renderCalendarPanel();
-    } else if (active === 'trace') {
-      enhanceTracePanelWithOrderHistory(true);
-    } else if (active === 'bom') {
-      const masterSig = `${Object.keys(S.items || {}).length}-${Object.keys(S.boms || {}).length}`;
-      if (masterSig !== CState.lastMasterSig) {
-        CState.lastMasterSig = masterSig;
-        renderBomConsole();
-      } else {
-        decoratePublicBomCards();
-      }
-    } else if (active === 'ledger') {
-      renderLedgerRows();
-    } else if (active === 'admin') {
-      if (CState.adminSubTab === 'schedules') renderAdminSchedulesTable();
-      else if (CState.adminSubTab === 'health') renderAdminPanel();
-      else if (CState.adminSubTab === 'history') renderAdminHistoryTable();
-      else if (CState.adminSubTab === 'items') renderAdminItemsTable();
-    }
-
-    if (S.auth && S.auth.isAuthorized) {
-      checkAndAutoCloseSchedules();
-    }
-  }
-
-  function init() {
-    if (CState.initialized) return;
-    CState.initialized = true;
-
-    injectConsoleStyles();
-    bindGlobalCalcSubmitGuard();
-    ensureCalendarTabAndPanel();
-    bindNavScrollAutoCenter();
-    initSmartInventorySearch();
-    startReadinessObserver();
-    startTraceObserver();
-    startBomCardObserver();
-    initAuthBindings();
-    attachPublicSyncWatcher();
-
-    // 僅針對頁面初始表單控制項做一次掃描（已移除耗效能的 document.body 全域監聽）
-    scanAndEnhanceAllControls(document);
-
-    document.addEventListener('click', e => {
-      const btn = e.target.closest('.nav-tab[data-tab], .mnav-btn[data-tab]');
-      if (!btn) return;
-      const tab = btn.dataset.tab;
-      if (tab === 'calendar') {
-        setTimeout(() => activateCalendarTabExplicitly(), 10);
-      } else {
-        setTimeout(() => onTabChanged(tab), 20);
-      }
-    });
-
-    setInterval(renderSyncHealthBadges, 300000);
-
-    onDataUpdated();
-    updateAuthUi();
-  }
-
-  Object.assign(W, {
-    openCreateOrderModal,
-    openEditOrderModal,
-    renderAdminPanel,
-    renderFieldPanel
-  });
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    setTimeout(init, 0);
-  }
-
-  return {
-    init,
-    onDataUpdated,
-    onTabChanged,
-    openLogin: handleLogin,
-    logout: handleLogout,
-    openOrderDetailModal,
-    computeGlobalOrderMaterialAllocations,
-    renderUnifiedReadinessPanel,
-    collectAccountHealthIssues,
-    invalidateIndexes
-  };
-})();
