@@ -51,8 +51,13 @@ window._WmsInternal = (function () {
     shipSearchFrom: '',
     shipSearchTo: '',
     shipSearchLimit: 80,
+    shipColFilters: {},       // { status, date, invPo, item, qty, lot }
+    invColFilters: {},        // { [colIdx]: keyword }
+    readinessSubView: 'CARDS', // CARDS | CALENDAR | SEARCH
     readinessUseScrapRate: false,
-    readinessFilter: 'ALL',   // ALL | GREEN | YELLOW | RED
+    readinessFilter: 'ALL',   // ALL | GREEN | RED
+    navHistory: [],           // [{ tab, readinessSubView }]
+    isGoingBack: false,
     reminderCollapsed: false,
     lastMasterSig: '',
     listenersAttached: false,
@@ -800,6 +805,123 @@ window._WmsInternal = (function () {
         color: #166534 !important;
       }
       #trace-output .wms-trace-calm-node * { color: #166534 !important; }
+
+      /* V7: 隱藏角色徽章、模擬試算分頁、獨立出貨月曆分頁與舊版全域搜尋框 */
+      #auth-role-badge { display: none !important; }
+      #inv-smart-search, #inv-search { display: none !important; }
+      .nav-tab[data-tab="calendar"], .mnav-btn[data-tab="calendar"] { display: none !important; }
+      .nav-tab[data-tab="sim"], .mnav-btn[data-tab="sim"], #panel-sim { display: none !important; }
+
+      /* V7: 出貨狀況子檢視切換（總覽 / 日曆 / 查詢） */
+      .readiness-sub-switch {
+        display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;
+      }
+      .readiness-sub-btn {
+        border: 1px solid var(--border); background: var(--surface); color: var(--text);
+        border-radius: 999px; padding: 7px 16px; font-size: 0.88rem; font-weight: 700;
+        cursor: pointer; transition: all 0.14s ease;
+      }
+      .readiness-sub-btn:hover { border-color: #93c5fd; background: #eff6ff; color: #1e3a8a; }
+      .readiness-sub-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+      /* V7: 全站上一頁導覽條 */
+      .wms-back-bar {
+        display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
+      }
+      .wms-back-bar.hidden { display: none !important; }
+      .wms-back-btn {
+        display: inline-flex; align-items: center; gap: 6px;
+        background: #fff; border: 1.5px solid #cbd5e1; color: #1e293b;
+        border-radius: 999px; padding: 5px 14px; font-size: 0.85rem; font-weight: 700;
+        cursor: pointer; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+        transition: all 0.14s ease;
+      }
+      .wms-back-btn:hover {
+        border-color: #2563eb; background: #eff6ff; color: #1d4ed8;
+        transform: translateX(-1px);
+      }
+
+      /* V7: 表頭單欄搜尋 */
+      .th-filterable {
+        cursor: pointer; user-select: none; position: relative;
+        transition: background 0.12s, color 0.12s; white-space: nowrap;
+      }
+      .th-filterable:hover { background: #e0ecff !important; color: #1e3a8a !important; }
+      .th-filterable.has-filter { background: #dbeafe !important; color: #1d4ed8 !important; }
+      .th-filter-ico {
+        display: inline-block; font-size: 0.68rem; margin-left: 4px; opacity: 0.45;
+      }
+      .th-filterable:hover .th-filter-ico, .th-filterable.has-filter .th-filter-ico { opacity: 1; }
+      .th-filter-tag {
+        display: block; font-size: 0.68rem; font-weight: 700; color: #1d4ed8;
+        background: #fff; border: 1px solid #93c5fd; border-radius: 5px;
+        padding: 0 5px; margin-top: 2px; max-width: 120px;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .wms-col-popover {
+        position: fixed; z-index: 420; background: #fff;
+        border: 1.5px solid #2563eb; border-radius: 12px;
+        box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22);
+        padding: 10px 12px; width: 254px; max-width: calc(100vw - 24px);
+      }
+      .wms-col-popover-head {
+        display: flex; justify-content: space-between; align-items: center;
+        font-size: 0.82rem; font-weight: 800; color: #1e3a8a; margin-bottom: 6px;
+      }
+      .wms-col-popover-row { display: flex; gap: 6px; align-items: center; }
+      .wms-col-popover-row input { flex: 1 1 auto; min-width: 0; }
+      .col-filter-active-bar {
+        display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+        margin: 0 0 8px; font-size: 0.8rem;
+      }
+      .col-filter-active-bar.hidden { display: none !important; }
+      .col-filter-chip {
+        display: inline-flex; align-items: center; gap: 5px;
+        background: #eff6ff; border: 1px solid #93c5fd; color: #1e3a8a;
+        border-radius: 999px; padding: 2px 9px; font-weight: 700;
+      }
+      .col-filter-chip button {
+        border: none; background: transparent; color: #1d4ed8;
+        cursor: pointer; font-weight: 800; padding: 0 2px; line-height: 1;
+      }
+
+      /* V7: 出貨查詢 INVOICE 上大 / PO#LINE 下小 */
+      .ship-search-grid-v7 {
+        display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;
+      }
+      .ship-search-grid-v7 input[type="date"] { width: 148px; }
+      .ship-inv-main {
+        display: inline-block; font-size: 0.98rem; font-weight: 800; color: #1e40af;
+        background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 7px;
+        padding: 2px 8px; line-height: 1.25; margin-bottom: 3px;
+      }
+      .ship-inv-main.is-empty {
+        background: transparent; border-color: transparent; color: #94a3b8;
+        font-weight: 600; padding: 0;
+      }
+      .ship-po-sub { font-size: 0.78rem; color: #475569; font-weight: 600; }
+
+      /* V7: 訂單詳情出貨數放大 & 批號直達按鈕 */
+      .od-ship-qty-row {
+        margin-top: 8px; font-size: 1.04rem; font-weight: 700; color: #0f172a;
+        display: inline-flex; align-items: baseline; gap: 6px;
+        background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 9px;
+        padding: 4px 12px;
+      }
+      .od-ship-qty-row strong { font-size: 1.38rem; font-weight: 800; color: #1d4ed8; }
+      .lot-jump-btn {
+        border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8;
+        border-radius: 7px; padding: 3px 9px; font-size: 0.8rem; font-weight: 700;
+        font-family: ui-monospace, monospace; cursor: pointer;
+        display: inline-flex; align-items: center; gap: 4px;
+        transition: all 0.13s ease;
+      }
+      .lot-jump-btn:hover {
+        background: #2563eb; color: #fff; border-color: #2563eb; transform: translateY(-1px);
+      }
+
+      /* V7: 批號追溯隱藏不需要的標題與列 */
+      .wms-trace-hidden { display: none !important; }
     `;
     document.head.appendChild(style);
   }
@@ -1637,14 +1759,314 @@ window._WmsInternal = (function () {
     await S.db.ref('/').update(updates);
   }
 
-  function switchTabSafe(tabName) {
+  function stripAdminText(raw) {
+    let s = String(raw == null ? '' : raw);
+    s = s
+      .replace(/\s*[（(]\s*(?:展示)?管理員\s*[）)]\s*/g, '')
+      .replace(/^(?:展示)?管理員$/g, '')
+      .trim();
+    return s;
+  }
+
+  function nextPreInvLot(dateStr) {
+    const m = String(dateStr || '').match(/^(\d{4})/);
+    const yy = m ? m[1].slice(2) : String(new Date().getFullYear()).slice(2);
+    const rx = new RegExp(`^PRE\\.INV${yy}(\\d+)$`, 'i');
+    let maxSeq = 0;
+    const scanVal = (v) => {
+      const s = String(v || '').trim();
+      const hit = s.match(rx);
+      if (hit) {
+        const num = Number(hit[1]) || 0;
+        if (num > maxSeq) maxSeq = num;
+      }
+    };
+    // 掃描全部交易（含已作廢單據）與排程，避免實體標籤撞號
+    Object.values(S.transactions || {}).forEach(tx => {
+      if (!tx) return;
+      scanVal(tx.lotNo);
+      scanVal(tx.invoiceNo);
+    });
+    Object.values(S.schedules || {}).forEach(sc => {
+      if (!sc) return;
+      scanVal(sc.invoiceNo);
+    });
+    return `PRE.INV${yy}${String(maxSeq + 1).padStart(3, '0')}`;
+  }
+
+  function resolveLotDisplayInvoice(itemCode, lotNo) {
+    const code = String(itemCode || '').trim();
+    const lot = String(lotNo || '').trim();
+    if (!lot || lot === '--' || lot === '待補進貨批號') return '';
+    if (/^PRE\.INV\d+/i.test(lot)) return lot;
+    const cleanInv = (v) => {
+      const s = String(v || '').trim();
+      return (s && s.toUpperCase() !== 'TBD') ? s : '';
+    };
+    const foundInvs = [];
+    const pushInv = (v) => {
+      const c = cleanInv(v);
+      if (c && !foundInvs.includes(c)) foundInvs.push(c);
+    };
+
+    ensureIndexes();
+    const lotLow = lot.toLowerCase();
+    const txs = code ? (Idx.txByItemLot.get(`${code}||${lotLow}`) || []) : [];
+    for (let i = 0; i < txs.length; i++) {
+      const tx = txs[i];
+      if (tx.txType === 'WORKLOG' || tx.txType === 'OUTBOUND') {
+        pushInv(tx.invoiceNo);
+        if (tx.schedId && S.schedules && S.schedules[tx.schedId]) {
+          pushInv(S.schedules[tx.schedId].invoiceNo);
+        }
+      }
+    }
+
+    // 反查所有有效出貨單（支援一對多拆批出貨以 / 並列）
+    const allTxs = Object.values(S.transactions || {});
+    for (let i = 0; i < allTxs.length; i++) {
+      const tx = allTxs[i];
+      if (!tx || tx.status !== 'ACTIVE' || tx.txType !== 'OUTBOUND') continue;
+      if (code && tx.itemCode !== code) continue;
+      if (String(tx.lotNo || '').trim().toLowerCase() !== lotLow) continue;
+      pushInv(tx.invoiceNo);
+      if (tx.schedId && S.schedules && S.schedules[tx.schedId]) {
+        pushInv(S.schedules[tx.schedId].invoiceNo);
+      }
+    }
+    return foundInvs.join(' / ');
+  }
+
+  function resolveStepName(itemCode, seq, txDateHint = '') {
+    const seqNum = Number(seq);
+    if (!Number.isFinite(seqNum)) return '';
+    const code = String(itemCode || '').trim();
+    if (code && S.boms && S.boms[code] && Array.isArray(S.boms[code].steps)) {
+      const steps = S.boms[code].steps;
+      const hit = steps.find(st => Number(st.seq) === seqNum);
+      if (hit && (hit.stepName || hit.name)) return String(hit.stepName || hit.name).trim();
+      if (seqNum >= 1 && seqNum <= steps.length && (steps[seqNum - 1].stepName || steps[seqNum - 1].name)) {
+        return String(steps[seqNum - 1].stepName || steps[seqNum - 1].name).trim();
+      }
+    }
+    const allTxs = Object.values(S.transactions || {});
+    for (let i = 0; i < allTxs.length; i++) {
+      const tx = allTxs[i];
+      if (!tx || tx.status !== 'ACTIVE' || tx.txType !== 'WORKLOG') continue;
+      if (code && tx.itemCode !== code) continue;
+      if (Number(tx.stepSeq) === seqNum && tx.stepName) {
+        if (!txDateHint || tx.txDate === txDateHint) return String(tx.stepName).trim();
+      }
+    }
+    return '';
+  }
+
+  let activeColPopoverEl = null;
+  let activeColPopoverCleanup = null;
+
+  function closeColFilterPopover() {
+    if (activeColPopoverEl) {
+      activeColPopoverEl.remove();
+      activeColPopoverEl = null;
+    }
+    if (activeColPopoverCleanup) {
+      document.removeEventListener('mousedown', activeColPopoverCleanup, true);
+      activeColPopoverCleanup = null;
+    }
+  }
+
+  function openColFilterPopover(anchorEl, title, currentVal, onApply) {
+    closeColFilterPopover();
+    if (!anchorEl) return;
+    const pop = document.createElement('div');
+    pop.className = 'wms-col-popover';
+    pop.innerHTML = `
+      <div class="wms-col-popover-head">
+        <span>🔍 篩選「${E.escapeHtml(title)}」</span>
+        <button type="button" class="btn btn-outline btn-sm" data-cp-close style="padding:1px 6px;">✕</button>
+      </div>
+      <div class="wms-col-popover-row">
+        <input type="text" class="input" data-cp-input value="${E.escapeHtml(currentVal || '')}" placeholder="輸入關鍵字（空白＝全部）" autocomplete="off" />
+        <button type="button" class="btn btn-primary btn-sm" data-cp-ok>確定</button>
+      </div>
+      <div style="display:flex; justify-content:space-between; margin-top:7px;">
+        <button type="button" class="btn btn-outline btn-sm" data-cp-clear>清除此欄</button>
+        <span class="muted" style="font-size:0.72rem; align-self:center;">Enter 套用 / Esc 關閉</span>
+      </div>`;
+    document.body.appendChild(pop);
+
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = 254;
+    const left = Math.max(8, Math.min(window.innerWidth - popW - 8, rect.left));
+    const top = Math.min(window.innerHeight - 135, rect.bottom + 6);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+
+    const inp = pop.querySelector('[data-cp-input]');
+    inp.focus();
+    inp.select();
+
+    const applyAndClose = (val) => {
+      closeColFilterPopover();
+      if (typeof onApply === 'function') onApply(String(val || '').trim());
+    };
+    pop.querySelector('[data-cp-close]').addEventListener('click', closeColFilterPopover);
+    pop.querySelector('[data-cp-ok]').addEventListener('click', () => applyAndClose(inp.value));
+    pop.querySelector('[data-cp-clear]').addEventListener('click', () => applyAndClose(''));
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); applyAndClose(inp.value); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeColFilterPopover(); }
+    });
+
+    activeColPopoverEl = pop;
+    activeColPopoverCleanup = (ev) => {
+      if (!pop.contains(ev.target) && !anchorEl.contains(ev.target)) closeColFilterPopover();
+    };
+    setTimeout(() => {
+      if (activeColPopoverCleanup) document.addEventListener('mousedown', activeColPopoverCleanup, true);
+    }, 0);
+  }
+
+  function decorateFilterableHeaders(table, colDefs, filterMap, onFilterChange) {
+    if (!table) return;
+    const ths = Array.from(table.querySelectorAll('thead th'));
+    colDefs.forEach(def => {
+      const th = ths[def.idx];
+      if (!th || th.style.display === 'none') return;
+      if (!th.dataset.baseTitle) th.dataset.baseTitle = def.label || th.textContent.trim();
+      const label = th.dataset.baseTitle;
+      const curVal = String(filterMap[def.key] || '').trim();
+      th.classList.add('th-filterable');
+      th.classList.toggle('has-filter', Boolean(curVal));
+      th.title = `點擊篩選「${label}」欄位`;
+      th.innerHTML = `${E.escapeHtml(label)}<span class="th-filter-ico">🔍</span>${curVal ? `<span class="th-filter-tag">${E.escapeHtml(curVal)}</span>` : ''}`;
+      th.onclick = (e) => {
+        e.stopPropagation();
+        openColFilterPopover(th, label, filterMap[def.key] || '', (nextVal) => {
+          if (nextVal) filterMap[def.key] = nextVal;
+          else delete filterMap[def.key];
+          onFilterChange();
+        });
+      };
+    });
+  }
+
+  function applyNavReorgUi() {
+    // 1. 出貨評估 -> 出貨狀況
+    document.querySelectorAll('.nav-tab[data-tab="readiness"], .mnav-btn[data-tab="readiness"]').forEach(btn => {
+      if (btn.textContent.includes('出貨評估')) {
+        btn.textContent = btn.textContent.replace('出貨評估', '出貨狀況');
+      } else if (!btn.textContent.includes('出貨狀況')) {
+        btn.textContent = '📊 出貨狀況';
+      }
+    });
+    const rdPanel = document.getElementById('panel-readiness');
+    if (rdPanel) {
+      const h2 = rdPanel.querySelector('.panel-header h2');
+      if (h2) h2.textContent = '📊 出貨狀況';
+      rdPanel.querySelectorAll('button, a').forEach(el => {
+        if (el.textContent && el.textContent.includes('模擬試算')) el.style.display = 'none';
+        if (el.dataset && el.dataset.tab === 'sim') el.style.display = 'none';
+      });
+    }
+    // 2. 隱藏模擬試算與獨立出貨月曆分頁
+    document.querySelectorAll('.nav-tab[data-tab="sim"], .mnav-btn[data-tab="sim"], #panel-sim, .nav-tab[data-tab="calendar"], .mnav-btn[data-tab="calendar"]').forEach(el => {
+      el.style.display = 'none';
+    });
+  }
+
+  function ensureBackBar() {
+    const main = document.querySelector('main.container');
+    if (!main) return null;
+    let bar = document.getElementById('wms-back-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'wms-back-bar';
+      bar.className = 'wms-back-bar hidden';
+      bar.innerHTML = `<button type="button" class="wms-back-btn" id="btn-wms-go-back">⬅️ 上一頁</button>`;
+      main.insertBefore(bar, main.firstChild);
+      bar.querySelector('#btn-wms-go-back').addEventListener('click', goBackPrevPage);
+    }
+    return bar;
+  }
+
+  function updateBackButtonUi() {
+    const bar = ensureBackBar();
+    if (!bar) return;
+    const hasHist = Array.isArray(CState.navHistory) && CState.navHistory.length > 0;
+    bar.classList.toggle('hidden', !hasHist);
+    if (hasHist) {
+      const top = CState.navHistory[CState.navHistory.length - 1];
+      const nameMap = {
+        inventory: '即時庫存', readiness: '出貨狀況', calendar: '出貨狀況',
+        trace: '批號追溯', bom: '製程 BOM',
+        field: '現場登錄', ledger: '流水帳', admin: '主控台'
+      };
+      const subMap = { CARDS: '總覽', CALENDAR: '日曆', SEARCH: '查詢' };
+      const subTxt = (top.tab === 'readiness' && top.readinessSubView && subMap[top.readinessSubView])
+        ? `·${subMap[top.readinessSubView]}` : '';
+      const btn = bar.querySelector('#btn-wms-go-back');
+      if (btn) btn.textContent = `⬅️ 上一頁（${nameMap[top.tab] || top.tab || ''}${subTxt}）`;
+    }
+  }
+
+  function pushNavHistory(entry) {
+    if (!entry || !entry.tab || CState.isGoingBack) return;
+    let normTab = entry.tab;
+    let subView = entry.readinessSubView || CState.readinessSubView || 'CARDS';
+    if (normTab === 'calendar') { normTab = 'readiness'; subView = 'CALENDAR'; }
+    if (normTab === 'sim') return;
+    const last = CState.navHistory[CState.navHistory.length - 1];
+    if (last && last.tab === normTab && (normTab !== 'readiness' || last.readinessSubView === subView)) return;
+    CState.navHistory.push({ tab: normTab, readinessSubView: subView });
+    if (CState.navHistory.length > 25) CState.navHistory.shift();
+    updateBackButtonUi();
+  }
+
+  function goBackPrevPage() {
+    if (!Array.isArray(CState.navHistory) || CState.navHistory.length === 0) return;
+    const entry = CState.navHistory.pop();
+    CState.isGoingBack = true;
+    try {
+      if (entry.tab === 'readiness' && entry.readinessSubView) {
+        CState.readinessSubView = entry.readinessSubView;
+      }
+      switchTabSafe(entry.tab, { skipHistory: true });
+      if (entry.tab === 'readiness' && window._WmsInternal && window._WmsInternal.renderUnifiedReadinessPanel) {
+        setTimeout(() => window._WmsInternal.renderUnifiedReadinessPanel(), 20);
+      }
+    } finally {
+      setTimeout(() => {
+        CState.isGoingBack = false;
+        updateBackButtonUi();
+      }, 60);
+    }
+  }
+
+  function switchTabSafe(tabName, opts = null) {
+    const skipHist = Boolean(opts && opts.skipHistory);
+    let targetTab = tabName;
+    if (targetTab === 'calendar') {
+      targetTab = 'readiness';
+      CState.readinessSubView = 'CALENDAR';
+    } else if (targetTab === 'sim') {
+      targetTab = 'readiness';
+    }
+    const curTab = (S.ui && S.ui.activeTab) || 'inventory';
+    if (!skipHist && !CState.isGoingBack && targetTab && targetTab !== curTab) {
+      pushNavHistory({ tab: curTab, readinessSubView: CState.readinessSubView });
+    }
     if (typeof E.switchTab === 'function') {
-      E.switchTab(tabName);
+      E.switchTab(targetTab);
     } else {
-      const btn = document.querySelector(`.nav-tab[data-tab="${tabName}"]`);
+      const btn = document.querySelector(`.nav-tab[data-tab="${targetTab}"]`);
       if (btn) btn.click();
     }
-    scrollActiveNavIntoView(tabName);
+    scrollActiveNavIntoView(targetTab);
+    updateBackButtonUi();
+    if (targetTab === 'readiness' && window._WmsInternal && window._WmsInternal.renderUnifiedReadinessPanel) {
+      setTimeout(() => window._WmsInternal.renderUnifiedReadinessPanel(), 15);
+    }
   }
 
   function scrollActiveNavIntoView(tabName = null) {
@@ -1991,36 +2413,86 @@ window._WmsInternal = (function () {
 
   function cleanupInventoryTableLayout() {
     const panel = document.getElementById('panel-inventory');
-    if (!panel) return { wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7 };
+    if (!panel) return { wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7, colDefs: [] };
 
-    // 隱藏「有 WIP」篩選按鈕
+    // 隱藏「有 WIP」篩選按鈕與舊版全域搜尋框
     panel.querySelectorAll('.chip, button').forEach(btn => {
-      if (btn.textContent && /WIP/i.test(btn.textContent)) {
-        btn.style.display = 'none';
-      }
+      if (btn.textContent && /WIP/i.test(btn.textContent)) btn.style.display = 'none';
+    });
+    ['inv-smart-search', 'inv-search'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.value = ''; el.style.display = 'none'; }
     });
 
     const table = panel.querySelector('table');
-    if (!table) return { wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7 };
+    if (!table) return { wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7, colDefs: [] };
 
     let wipColIdx = -1, totalColIdx = -1, statusColIdx = -1, visibleCols = 0;
+    const colDefs = [];
     const ths = Array.from(table.querySelectorAll('thead th'));
     ths.forEach((th, idx) => {
-      const txt = th.textContent || '';
-      if (/WIP/i.test(txt)) {
+      const rawTxt = (th.dataset.baseTitle || th.textContent || '').trim();
+      if (/WIP/i.test(rawTxt)) {
         wipColIdx = idx;
         th.style.display = 'none';
       } else {
         visibleCols++;
-        if (txt.includes('全廠')) {
+        let cleanTitle = rawTxt;
+        if (rawTxt.includes('全廠')) {
           totalColIdx = idx;
-          if (txt.includes('安全')) th.textContent = '📊 全廠';
-        } else if (txt.includes('狀態')) {
+          if (rawTxt.includes('安全')) cleanTitle = '📊 全廠';
+          th.dataset.baseTitle = cleanTitle;
+        } else if (rawTxt.includes('狀態')) {
           statusColIdx = idx;
+        }
+        if (!/操作/.test(cleanTitle)) {
+          colDefs.push({ idx, key: String(idx), label: cleanTitle });
         }
       }
     });
-    return { wipColIdx, totalColIdx, statusColIdx, visibleCols: visibleCols || 7 };
+    return { wipColIdx, totalColIdx, statusColIdx, visibleCols: visibleCols || 7, colDefs };
+  }
+
+  function renderInvFilterSummaryBar() {
+    const panel = document.getElementById('panel-inventory');
+    if (!panel) return;
+    const tableWrap = panel.querySelector('.table-wrap') || panel.querySelector('table');
+    if (!tableWrap || !tableWrap.parentNode) return;
+    let bar = document.getElementById('inv-col-filter-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'inv-col-filter-bar';
+      bar.className = 'col-filter-active-bar hidden';
+      tableWrap.parentNode.insertBefore(bar, tableWrap);
+    }
+    const table = panel.querySelector('table');
+    const ths = table ? Array.from(table.querySelectorAll('thead th')) : [];
+    const entries = Object.entries(CState.invColFilters || {}).filter(([, v]) => String(v || '').trim());
+    if (entries.length === 0) {
+      bar.classList.add('hidden');
+      bar.innerHTML = '';
+      return;
+    }
+    bar.classList.remove('hidden');
+    bar.innerHTML = entries.map(([k, v]) => {
+      const th = ths[Number(k)];
+      const title = (th && (th.dataset.baseTitle || th.textContent)) || `欄${Number(k) + 1}`;
+      return `<span class="col-filter-chip">${E.escapeHtml(title)}：${E.escapeHtml(v)} <button type="button" data-inv-clr="${E.escapeHtml(k)}">✕</button></span>`;
+    }).join('') + `<button type="button" class="btn btn-outline btn-sm" id="btn-inv-clr-all">清除全部篩選</button>`;
+
+    bar.querySelectorAll('[data-inv-clr]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        delete CState.invColFilters[btn.dataset.invClr];
+        enhanceAndFilterInventoryTable();
+      });
+    });
+    const allBtn = bar.querySelector('#btn-inv-clr-all');
+    if (allBtn) {
+      allBtn.addEventListener('click', () => {
+        CState.invColFilters = {};
+        enhanceAndFilterInventoryTable();
+      });
+    }
   }
 
   function enhanceAndFilterInventoryTable() {
@@ -2029,12 +2501,18 @@ window._WmsInternal = (function () {
     isMutatingInvTable = true;
     if (CState.invObserver) CState.invObserver.disconnect();
     try {
-      const { wipColIdx, totalColIdx, statusColIdx, visibleCols } = cleanupInventoryTableLayout();
+      if (!CState.invColFilters) CState.invColFilters = {};
+      const { wipColIdx, totalColIdx, statusColIdx, visibleCols, colDefs } = cleanupInventoryTableLayout();
+      const panel = document.getElementById('panel-inventory');
+      const table = panel ? panel.querySelector('table') : null;
+      if (table) {
+        decorateFilterableHeaders(table, colDefs, CState.invColFilters, () => enhanceAndFilterInventoryTable());
+      }
+      renderInvFilterSummaryBar();
+
       tbody.querySelectorAll('tr.smart-empty-row').forEach(el => el.remove());
 
-      const rawKw = CState.invSmartSearch.trim();
-      const searchAllCols = /^[%％]/.test(rawKw);
-      const kw = searchAllCols ? rawKw.replace(/^[%％]+/, '').trim() : rawKw;
+      const activeFilters = Object.entries(CState.invColFilters).filter(([, v]) => String(v || '').trim());
       const rows = Array.from(tbody.querySelectorAll('tr'));
       const dataEntries = [];
       let visibleCount = 0;
@@ -2045,14 +2523,12 @@ window._WmsInternal = (function () {
         if (!td0 || td0.classList.contains('empty-state') || td0.colSpan > 1) continue;
 
         const tds = tr.children;
-        // 隱藏 WIP 欄位
         if (wipColIdx >= 0 && tds[wipColIdx]) tds[wipColIdx].style.display = 'none';
 
         const strongEl = td0.querySelector('strong');
         const code = tr.dataset.code || (strongEl ? strongEl.textContent.trim() : '');
         const it = code ? (S.items && S.items[code]) : null;
 
-        // 移除全廠欄的「/ 安全量」
         if (totalColIdx >= 0 && tds[totalColIdx]) {
           const wh = E.roundQty((S.computed.whStock && S.computed.whStock[code]) || 0);
           const fl = E.roundQty((S.computed.stock && S.computed.stock[code]) || 0);
@@ -2060,7 +2536,6 @@ window._WmsInternal = (function () {
           if (tds[totalColIdx].textContent.includes('/')) {
             tds[totalColIdx].innerHTML = `<strong>${tot}</strong>`;
           }
-          // 若狀態燈號僅因安全量顯示「低安全量」，改為依實際庫存顯示
           if (statusColIdx >= 0 && tds[statusColIdx] && tds[statusColIdx].textContent.includes('低安全量')) {
             if (tot > 0) tds[statusColIdx].innerHTML = `<span class="badge badge-green">🟢 正常</span>`;
             else if (tot === 0) tds[statusColIdx].innerHTML = `<span class="badge badge-raw">⚪ 零庫存</span>`;
@@ -2072,29 +2547,27 @@ window._WmsInternal = (function () {
         }
 
         let matched = true;
-        if (kw) {
-          if (searchAllCols) {
-            const haystack = [
-              code,
-              it ? (it.name || '') : '',
-              it ? (it.drawingNo || '') : '',
-              it ? (it.partNo || '') : '',
-              it ? (it.note || '') : '',
-              tr.textContent || ''
-            ].join(' ');
-            matched = matchMultiKeywords(haystack, kw);
-          } else {
-            // 預設只查第一欄型號相似值
-            matched = matchMultiKeywords(code, kw);
+        for (let fi = 0; fi < activeFilters.length; fi++) {
+          const [colKey, kwRaw] = activeFilters[fi];
+          const cIdx = Number(colKey);
+          const cell = tds[cIdx];
+          let hay = cell ? (cell.textContent || '') : '';
+          if (cIdx === 0 && it) {
+            hay = [code, it.name || '', it.drawingNo || '', it.partNo || '', it.note || '', hay].join(' ');
+          }
+          if (!matchMultiKeywords(hay, kwRaw)) {
+            matched = false;
+            break;
           }
         }
+
         tr.style.display = matched ? '' : 'none';
         if (matched) visibleCount++;
-        const rank = matched ? (kw ? scorePrimaryMatch(code, kw) : 0) : 99;
+        const modelKw = CState.invColFilters['0'] || '';
+        const rank = matched ? (modelKw ? scorePrimaryMatch(code, modelKw) : 0) : 99;
         dataEntries.push({ tr, code, rank });
       }
 
-      // 依「第一欄型號相符優先，其餘放後」重排 DOM 列
       if (dataEntries.length > 1) {
         dataEntries.sort((a, b) => a.rank - b.rank || String(a.code).localeCompare(String(b.code)));
         const frag = document.createDocumentFragment();
@@ -2102,11 +2575,10 @@ window._WmsInternal = (function () {
         tbody.appendChild(frag);
       }
 
-      if (kw && rows.length > 0 && visibleCount === 0) {
+      if (activeFilters.length > 0 && rows.length > 0 && visibleCount === 0) {
         const trEmpty = document.createElement('tr');
         trEmpty.className = 'smart-empty-row';
-        const hint = searchAllCols ? '' : '（開頭加 % 可查料號/圖號/批號）';
-        trEmpty.innerHTML = `<td colspan="${visibleCols}" class="empty-state">找不到「${E.escapeHtml(kw)}」${hint}</td>`;
+        trEmpty.innerHTML = `<td colspan="${visibleCols}" class="empty-state">查無符合目前欄位篩選的資料</td>`;
         tbody.appendChild(trEmpty);
       }
     } finally {
@@ -2163,18 +2635,9 @@ window._WmsInternal = (function () {
     const rawInp = document.getElementById('inv-search');
     if (rawInp) rawInp.value = '';
 
-    if (smartInp) {
-      smartInp.placeholder = '🔍 查型號（開頭加 % 可查料號/圖號/批號）';
-    }
-    if (smartInp && smartInp.dataset.bound !== '1') {
-      smartInp.dataset.bound = '1';
-      smartInp.value = CState.invSmartSearch;
-      const debouncedFilter = debounce(() => enhanceAndFilterInventoryTable(), 100);
-      smartInp.addEventListener('input', () => {
-        CState.invSmartSearch = smartInp.value;
-        debouncedFilter();
-      });
-    }
+    CState.invSmartSearch = '';
+    if (smartInp) { smartInp.value = ''; smartInp.style.display = 'none'; }
+    if (rawInp) { rawInp.value = ''; rawInp.style.display = 'none'; }
 
     const csvBtn = document.getElementById('btn-export-csv');
     if (csvBtn && csvBtn.dataset.smartCsvBound !== '1') {
@@ -2211,6 +2674,9 @@ window._WmsInternal = (function () {
     getSmartLotOptions, confirmNegativeLotGuard, autoAllocateFifoFromList,
     emailToKey, genId, serverNow, ensureFirebaseRefs, formatLocationFlow, formatOrderTag,
     openReasonModal, buildItemOptionsHtml, commitMultiPath, switchTabSafe,
+    stripAdminText, nextPreInvLot, resolveLotDisplayInvoice, resolveStepName,
+    openColFilterPopover, closeColFilterPopover, decorateFilterableHeaders,
+    applyNavReorgUi, ensureBackBar, updateBackButtonUi, pushNavHistory, goBackPrevPage,
     scrollActiveNavIntoView, bindNavScrollAutoCenter, renderSyncHealthBadges,
     getInboundLotsFifoForMaterial, computeGlobalOrderMaterialAllocations,
     computeOrderMaterialFifo, getOrderMaterialPack,

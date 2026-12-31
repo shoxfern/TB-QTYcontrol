@@ -29,6 +29,7 @@ window.AppConsole = (function () {
     getSmartLotOptions, confirmNegativeLotGuard, autoAllocateFifoFromList,
     emailToKey, genId, serverNow, ensureFirebaseRefs, formatLocationFlow, formatOrderTag,
     openReasonModal, buildItemOptionsHtml, commitMultiPath, switchTabSafe,
+    stripAdminText, nextPreInvLot, applyNavReorgUi, pushNavHistory, updateBackButtonUi,
     scrollActiveNavIntoView, bindNavScrollAutoCenter, renderSyncHealthBadges,
     computeGlobalOrderMaterialAllocations, getOrderMaterialPack,
     enhanceAndFilterInventoryTable, initSmartInventorySearch,
@@ -41,20 +42,10 @@ window.AppConsole = (function () {
   } = W;
 
   /* ==================== 1. 現場登錄（進貨 / 調撥 / 報工 / 出貨 / 獨立報廢 / 盤點） ==================== */
-  function updateWhExcelManagedWarning(warnEl, locVal, itemCode) {
+  function updateWhExcelManagedWarning(warnEl) {
     if (!warnEl) return;
-    if (locVal !== 'WH') {
-      warnEl.classList.add('hidden');
-      return;
-    }
-    const managed = isWhExcelManagedItem(itemCode);
-    if (managed) {
-      warnEl.className = 'warn-callout';
-      warnEl.innerHTML = `🚨 <strong>${E.escapeHtml(itemCode)} 由 Excel 同步</strong>，請改 Excel 或選「現場帳」。`;
-    } else {
-      warnEl.className = 'yellow-callout';
-      warnEl.innerHTML = `⚠️ Excel 同步品請直接改 Excel，避免重複扣。`;
-    }
+    warnEl.innerHTML = '';
+    warnEl.classList.add('hidden');
   }
 
   function renderFieldPanel() {
@@ -347,7 +338,7 @@ window.AppConsole = (function () {
       ? draft.itemCode
       : ((lastWk && bomItems.includes(lastWk.itemCode)) ? lastWk.itemCode : bomItems[0]);
     const initDate = (draft && draft.txDate) || localTodayStr(0);
-    const initLot = (draft && draft.lotNo) || `WK-${localTodayStr(0).replace(/-/g, '').slice(2)}`;
+    const initLot = (draft && draft.lotNo) || '';
     const initGood = (draft && draft.goodQty != null) ? draft.goodQty : 10;
     const initScrap = (draft && draft.scrapQty != null) ? draft.scrapQty : 0;
     const initRework = (draft && draft.reworkQty != null) ? draft.reworkQty : 0;
@@ -377,7 +368,10 @@ window.AppConsole = (function () {
           </div>
         </div>
         <div class="form-row-2">
-          <div><label>產出批號</label><input type="text" id="fw-lot" class="input" value="${E.escapeHtml(initLot)}" required /></div>
+          <div>
+            <div class="qty-label-row"><label>產出批號</label><button type="button" class="qty-fill-btn" id="btn-fw-auto-lot">↺ 自動</button></div>
+            <input type="text" id="fw-lot" class="input" value="${E.escapeHtml(initLot)}" placeholder="自動產生或手動輸入" required />
+          </div>
           <div>
             <label>訂單（選填）</label>
             <select id="fw-sched" class="input">
@@ -460,16 +454,64 @@ window.AppConsole = (function () {
       });
     };
 
+    const lotInp = card.querySelector('#fw-lot');
+    const schedSelW = card.querySelector('#fw-sched');
+    const dateInpW = card.querySelector('#fw-date');
+    let lotManuallyEdited = Boolean(draft && draft.lotNo);
+
+    const computeAutoWorklogLot = () => {
+      const itObj = S.items && S.items[itemSel.value];
+      const isSemi = Boolean(itObj && itObj.type === 'SEMI');
+      if (isSemi) {
+        // 半成品：自動帶入領用原料的進貨批號（可自行修改）
+        const matLotInps = matArea.querySelectorAll('.fw-splits-box .wms-combo-input');
+        for (const el of matLotInps) {
+          const v = el.value.trim();
+          if (v && v !== 'UNASSIGNED-NEG') return v;
+        }
+        return '';
+      }
+      // 成品：有綁訂單帶 INVOICE，無訂單（預庫存）用全廠共用流水號 PRE.INV{YY}{NNN}
+      const scObj = schedSelW.value ? (S.schedules && S.schedules[schedSelW.value]) : null;
+      if (scObj && scObj.invoiceNo && String(scObj.invoiceNo).toUpperCase() !== 'TBD') {
+        return String(scObj.invoiceNo).trim();
+      }
+      return nextPreInvLot(dateInpW.value || localTodayStr(0));
+    };
+
+    const syncAutoWorklogLot = (force = false) => {
+      if (!force && lotManuallyEdited) return;
+      const autoLot = computeAutoWorklogLot();
+      if (autoLot || force) lotInp.value = autoLot;
+    };
+
+    lotInp.addEventListener('input', () => { lotManuallyEdited = true; });
+    const autoLotBtn = card.querySelector('#btn-fw-auto-lot');
+    if (autoLotBtn) autoLotBtn.addEventListener('click', () => { lotManuallyEdited = false; syncAutoWorklogLot(true); });
+    matArea.addEventListener('change', () => {
+      const itObj = S.items && S.items[itemSel.value];
+      if (itObj && itObj.type === 'SEMI' && !lotManuallyEdited) syncAutoWorklogLot(false);
+    });
+    matArea.addEventListener('input', () => {
+      const itObj = S.items && S.items[itemSel.value];
+      if (itObj && itObj.type === 'SEMI' && !lotManuallyEdited) syncAutoWorklogLot(false);
+    });
+    schedSelW.addEventListener('change', () => { lotManuallyEdited = false; syncAutoWorklogLot(true); });
+    dateInpW.addEventListener('change', () => {
+      if (!schedSelW.value && !lotManuallyEdited) syncAutoWorklogLot(false);
+    });
+
     const refreshSteps = () => {
       const steps = getSteps();
       stepSel.innerHTML = steps.map((st, idx) => `<option value="${idx}">第 ${st.seq || (idx + 1)} 站：${E.escapeHtml(st.stepName || st.name || '加工')}${idx === steps.length - 1 ? '（末站入庫）' : ''}</option>`).join('');
       stepSel.value = String(steps.length - 1);
       refreshMatAllocation();
+      syncAutoWorklogLot(false);
     };
 
     refreshSteps();
-    itemSel.addEventListener('change', refreshSteps);
-    stepSel.addEventListener('change', refreshMatAllocation);
+    itemSel.addEventListener('change', () => { lotManuallyEdited = false; refreshSteps(); });
+    stepSel.addEventListener('change', () => { refreshMatAllocation(); syncAutoWorklogLot(false); });
     [goodInp, scrapInp, reworkInp].forEach(el => el.addEventListener('change', refreshMatAllocation));
 
     card.querySelector('#form-worklog').addEventListener('submit', async e => {
@@ -511,6 +553,7 @@ window.AppConsole = (function () {
         itemCode: itemSel.value, stepSeq: st ? (st.seq || stepIdx + 1) : 1, stepName: st ? (st.stepName || st.name || '') : '',
         isFinalStep, goodQty, scrapQty, reworkQty, lotNo: card.querySelector('#fw-lot').value.trim(),
         consumedLots, schedId: sc ? sc.schedId : '', poNumber: sc ? getOrderNo(sc) : '',
+        invoiceNo: (sc && sc.invoiceNo && String(sc.invoiceNo).toUpperCase() !== 'TBD') ? sc.invoiceNo : (/^PRE\.INV/i.test(card.querySelector('#fw-lot').value.trim()) ? card.querySelector('#fw-lot').value.trim() : ''),
         replacesTxId: CState.replacesTxId || '', operatorAlias: S.auth.alias, createdAt: ts
       };
       const audit = {
@@ -535,7 +578,7 @@ window.AppConsole = (function () {
 
   function renderFieldOutbound(card, draft = null) {
     const initDate = (draft && draft.txDate) || localTodayStr(0);
-    const initLoc = (draft && draft.location) || 'WH';
+    const initLoc = 'WH';
     const initItem = (draft && draft.itemCode) || '';
     const initQty = (draft && draft.qty != null) ? draft.qty : 1;
     const initInv = (draft && draft.invoiceNo) || '';
@@ -551,10 +594,8 @@ window.AppConsole = (function () {
           <div><label>出貨日期</label><input type="date" id="fo-date" class="input" value="${E.escapeHtml(initDate)}" required /></div>
           <div>
             <label>扣帳庫別</label>
-            <select id="fo-loc" class="input" data-no-search="1">
-              <option value="WH" ${initLoc === 'WH' ? 'selected' : ''}>🏬 庫房帳</option>
-              <option value="FLOOR" ${initLoc === 'FLOOR' ? 'selected' : ''}>🏭 現場帳</option>
-            </select>
+            <input type="hidden" id="fo-loc" value="WH" />
+            <div class="input" style="background:#f8fafc; color:#334155; font-weight:700; display:flex; align-items:center;">🏬 庫房帳</div>
           </div>
         </div>
         <div id="fo-wh-warn" class="hidden"></div>
@@ -574,7 +615,7 @@ window.AppConsole = (function () {
         </div>
         <div class="form-row-2">
           <div><label>出貨數量</label><input type="number" id="fo-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required /></div>
-          <div><label>INVOICE / 客戶備註</label><input type="text" id="fo-inv" class="input" value="${E.escapeHtml(initInv)}" placeholder="如：26-EX-109" /></div>
+          <div><label>INVOICE（必填）</label><input type="text" id="fo-inv" class="input" value="${E.escapeHtml(initInv)}" placeholder="請輸入 INVOICE" required /></div>
         </div>
         <button type="submit" class="btn btn-success btn-block">🚚 送出</button>
       </form>`;
@@ -588,12 +629,12 @@ window.AppConsole = (function () {
 
     const lotCombo = mountSearchCombo(card.querySelector('#fo-lot-slot'), {
       allowCustom: true, required: true, value: (draft && draft.lotNo) || '', placeholder: '出貨批號',
-      options: getSmartLotOptions(itemSel.value, locSel.value, true)
+      options: getSmartLotOptions(itemSel.value, 'WH', true)
     });
 
     const syncLots = (autoPick = true) => {
-      updateWhExcelManagedWarning(whWarn, locSel.value, itemSel.value);
-      const opts = getSmartLotOptions(itemSel.value, locSel.value, true);
+      updateWhExcelManagedWarning(whWarn);
+      const opts = getSmartLotOptions(itemSel.value, 'WH', true);
       lotCombo.setOptions(opts);
       if (autoPick) {
         const pos = opts.find(o => o.isPrimaryPos);
@@ -602,7 +643,6 @@ window.AppConsole = (function () {
     };
     syncLots(!(draft && draft.lotNo));
 
-    locSel.addEventListener('change', () => syncLots(true));
     itemSel.addEventListener('change', () => syncLots(true));
     schedSel.addEventListener('change', () => {
       const sc = S.schedules && S.schedules[schedSel.value];
@@ -610,7 +650,7 @@ window.AppConsole = (function () {
       if (selectHasValue(itemSel, sc.itemCode)) { itemSel.value = sc.itemCode; syncLots(true); }
       const rem = E.roundQty(Math.max(0, (Number(sc.qty) || 0) - (Number(sc.shippedQty) || 0)));
       if (rem > 0) qtyInp.value = String(rem);
-      if (sc.invoiceNo) invInp.value = sc.invoiceNo;
+      invInp.value = (sc.invoiceNo && String(sc.invoiceNo).toUpperCase() !== 'TBD') ? sc.invoiceNo : '';
     });
 
     card.querySelector('#form-outbound').addEventListener('submit', async e => {
@@ -618,14 +658,16 @@ window.AppConsole = (function () {
       if (!resolveAllCalcInputs(card)) return;
       const itemCode = itemSel.value, lotNo = lotCombo.getValue();
       const qty = E.roundQty(parseNumOrExpr(qtyInp.value, 0));
+      const invVal = invInp.value.trim();
+      if (!invVal || invVal.toUpperCase() === 'TBD') { invInp.focus(); return E.showToast('請填寫有效的 INVOICE（不可空白）', 'error'); }
       if (!itemCode || !lotNo || qty <= 0) return E.showToast('請填型號、批號與數量', 'error');
 
-      if (!confirmNegativeLotGuard([{ itemCode, lotNo, location: locSel.value, deductQty: qty }], '出貨扣帳')) return;
+      if (!confirmNegativeLotGuard([{ itemCode, lotNo, location: 'WH', deductQty: qty }], '出貨扣帳')) return;
 
       const sc = schedSel.value ? S.schedules[schedSel.value] : null;
       const ts = serverNow(), txId = genId('OUT'), logId = genId('LOG'), qId = genId('Q');
       const tx = {
-        txId, txType: 'OUTBOUND', location: locSel.value, status: 'ACTIVE',
+        txId, txType: 'OUTBOUND', location: 'WH', status: 'ACTIVE',
         txDate: card.querySelector('#fo-date').value || localTodayStr(0),
         itemCode, goodQty: qty, scrapQty: 0, reworkQty: 0, lotNo, consumedLots: [],
         schedId: sc ? sc.schedId : '', poNumber: sc ? getOrderNo(sc) : '', poLine: sc ? (sc.poLine || '') : '',
@@ -634,7 +676,7 @@ window.AppConsole = (function () {
       };
       const audit = {
         logId, action: 'TX_CREATE', refTxId: txId, operatorEmail: S.auth.email, operatorAlias: S.auth.alias,
-        customerOrTarget: tx.poNumber ? `PO:${tx.poNumber}` : '現場出貨',
+        customerOrTarget: tx.poNumber ? `PO:${tx.poNumber}` : `INV:${invVal}`,
         reason: invInp.value.trim() ? `INV:${invInp.value.trim()}` : '正式出貨扣帳', serverTime: ts
       };
 
@@ -991,7 +1033,7 @@ window.AppConsole = (function () {
           <td><strong>${E.escapeHtml(tx.itemCode)}</strong><div class="muted" style="font-size:0.78rem;">批號：${E.escapeHtml(tx.lotNo || '--')}${tx.scrapReason ? `｜${E.escapeHtml(tx.scrapReason)}` : ''}</div></td>
           <td class="num"><strong>${E.roundQty(Number(tx.goodQty) || 0)}</strong></td>
           <td class="num">${E.roundQty(Number(tx.scrapQty) || 0)} / ${E.roundQty(Number(tx.reworkQty) || 0)}</td>
-          <td>${orderTag ? `<div><span class="badge badge-blue">${E.escapeHtml(orderTag)}</span></div>` : ''}<div class="muted" style="font-size:0.78rem;">${E.escapeHtml(tx.operatorAlias || '--')}</div></td>
+          <td>${orderTag ? `<div><span class="badge badge-blue">${E.escapeHtml(orderTag)}</span></div>` : ''}${stripAdminText(tx.operatorAlias) ? `<div class="muted" style="font-size:0.78rem;">${E.escapeHtml(stripAdminText(tx.operatorAlias))}</div>` : ''}</td>
           <td>
             ${canVoid ? `
               <button type="button" class="btn btn-outline btn-sm" data-void-tx="${E.escapeHtml(tx.txId)}" data-reopen="0">作廢</button>
@@ -1260,9 +1302,17 @@ window.AppConsole = (function () {
     box.innerHTML = `
       <div class="bom-studio-grid">
         <div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
             <strong>正在編輯：<span class="badge badge-blue" style="font-size:0.9rem;">${E.escapeHtml(draft.itemCode)}</span></strong>
-            <button type="button" class="btn btn-outline btn-sm" id="btn-bom-add-step">＋ 加站別</button>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              ${Object.keys(S.boms || {}).filter(k => S.boms[k] && Array.isArray(S.boms[k].steps) && S.boms[k].steps.length && k !== draft.itemCode).length > 0 ? `
+                <select id="bom-copy-from-sel" class="input" data-no-search="1" style="width:auto; min-width:155px; padding:4px 8px; font-size:0.82rem;">
+                  <option value="">-- 從現有 BOM 套用 --</option>
+                  ${Object.keys(S.boms || {}).filter(k => S.boms[k] && Array.isArray(S.boms[k].steps) && S.boms[k].steps.length && k !== draft.itemCode).sort().map(k => `<option value="${E.escapeHtml(k)}">${E.escapeHtml(k)}</option>`).join('')}
+                </select>
+                <button type="button" class="btn btn-outline btn-sm" id="btn-bom-copy-from">📋 套用</button>` : ''}
+              <button type="button" class="btn btn-outline btn-sm" id="btn-bom-add-step">＋ 加站別</button>
+            </div>
           </div>
           ${stepsHtml}
           <div class="form-row">
@@ -1305,6 +1355,18 @@ window.AppConsole = (function () {
     });
     box.querySelector('#bom-draft-note').addEventListener('input', e => { draft.note = e.target.value; });
 
+    const copyFromBtn = box.querySelector('#btn-bom-copy-from');
+    if (copyFromBtn) {
+      copyFromBtn.addEventListener('click', () => {
+        const srcCode = (box.querySelector('#bom-copy-from-sel') || {}).value;
+        if (!srcCode || !S.boms || !S.boms[srcCode]) return E.showToast('請先選要套用的來源 BOM', 'error');
+        const srcDraft = createEmptyBomDraft(srcCode);
+        draft.note = srcDraft.note || draft.note;
+        draft.steps = srcDraft.steps;
+        E.showToast(`已套用 ${srcCode} 的 BOM，微調後記得儲存`, 'success');
+        renderBomEditorBody(box);
+      });
+    }
     box.querySelector('#btn-bom-add-step').addEventListener('click', () => {
       draft.steps.push({ seq: draft.steps.length + 1, stepName: `第 ${draft.steps.length + 1} 站`, scrapRate: 0, inputs: [] });
       renderBomEditorBody(box);
@@ -1386,6 +1448,50 @@ window.AppConsole = (function () {
     } catch (err) { E.showToast('刪除失敗：' + err.message, 'error'); }
   }
 
+  function openCopyBomModal(sourceCode) {
+    const srcBom = S.boms && S.boms[sourceCode];
+    if (!srcBom) return E.showToast('查無來源 BOM', 'error');
+    const targetOpts = Object.values(S.items || {})
+      .filter(it => it && !it.archived && it.code !== sourceCode)
+      .sort((a, b) => String(a.code).localeCompare(String(b.code)))
+      .map(it => {
+        const has = Boolean(S.boms && S.boms[it.code] && S.boms[it.code].steps && S.boms[it.code].steps.length);
+        return `<option value="${E.escapeHtml(it.code)}">${E.escapeHtml(it.code)}${has ? '（已有BOM，套用後可覆蓋）' : ''}</option>`;
+      }).join('');
+    const wrap = document.createElement('div');
+    wrap.className = 'wms-modal-backdrop';
+    wrap.innerHTML = `
+      <div class="wms-modal">
+        <h3>📋 複製 BOM：${E.escapeHtml(sourceCode)}</h3>
+        <p class="muted" style="margin-bottom:10px;">選擇目標型號後會開啟編輯器，調整完按儲存即可。</p>
+        <div class="form-row">
+          <label>目標型號</label>
+          <select id="copy-bom-target" class="input">${targetOpts}</select>
+        </div>
+        <div class="wms-modal-actions">
+          <button type="button" class="btn btn-outline" id="cbom-cancel">取消</button>
+          <button type="button" class="btn btn-primary" id="cbom-ok">套用並編輯</button>
+        </div>
+      </div>`;
+    document.body.appendChild(wrap);
+    scanAndEnhanceAllControls(wrap);
+    const close = () => wrap.remove();
+    wrap.querySelector('#cbom-cancel').addEventListener('click', close);
+    wrap.querySelector('#cbom-ok').addEventListener('click', () => {
+      const dst = wrap.querySelector('#copy-bom-target').value;
+      if (!dst) return E.showToast('請選目標型號', 'error');
+      const cloned = createEmptyBomDraft(sourceCode);
+      CState.selectedBomPickCode = dst;
+      CState.bomDraft = { itemCode: dst, note: cloned.note, steps: cloned.steps };
+      CState.bomEditorOpen = true;
+      close();
+      renderBomConsole();
+      const studio = document.querySelector('.bom-studio');
+      if (studio) studio.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      E.showToast(`已複製 ${sourceCode} 至 ${dst}（尚未儲存）`, 'success');
+    });
+  }
+
   let isDecoratingBom = false;
   function decoratePublicBomCards() {
     const viewer = document.getElementById('public-bom-viewer');
@@ -1408,8 +1514,10 @@ window.AppConsole = (function () {
         const bar = document.createElement('div');
         bar.className = 'bom-card-admin-bar';
         bar.innerHTML = `
+          <button type="button" class="btn btn-outline btn-sm" data-cbom="${E.escapeHtml(matched)}">📋 複製到...</button>
           <button type="button" class="btn btn-outline btn-sm" data-ebom="${E.escapeHtml(matched)}">✏️ 編輯此 BOM</button>
           <button type="button" class="btn btn-danger btn-sm" data-dbom="${E.escapeHtml(matched)}">🗑️ 刪除</button>`;
+        bar.querySelector('[data-cbom]').addEventListener('click', () => openCopyBomModal(matched));
         bar.querySelector('[data-ebom]').addEventListener('click', () => {
           CState.selectedBomPickCode = matched;
           CState.bomDraft = createEmptyBomDraft(matched);
@@ -1535,9 +1643,8 @@ window.AppConsole = (function () {
             .filter(l => l.qty > 0.0001 && !isWhExcelSyncedLot(code, l.lotNo))
             .reduce((acc, l) => acc + l.qty, 0)
         );
-        const flPos = E.roundQty(Math.max(0, (S.computed.stock && S.computed.stock[code]) || 0));
-        if (nonExcelWh > 0.0001 || flPos > 0.0001) {
-          closedUndeducted.push({ sc, missingQ, nonExcelWh, flPos });
+        if (nonExcelWh > 0.0001) {
+          closedUndeducted.push({ sc, missingQ, nonExcelWh });
         }
       }
 
@@ -1615,7 +1722,7 @@ window.AppConsole = (function () {
     const mount = document.getElementById('console-admin-mount');
     if (!mount) return;
     if (!S.auth.isAuthorized || S.auth.role !== 'admin') {
-      mount.innerHTML = `<div class="empty-state">僅限管理員。</div>`;
+      mount.innerHTML = `<div class="empty-state">權限不足。</div>`;
       return;
     }
 
@@ -1912,15 +2019,15 @@ window.AppConsole = (function () {
         ${h.closedUndeducted.length === 0 ? `<div class="muted">✅ 正常</div>` : `
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>PO#LINE / INV</th><th>出貨日</th><th>型號</th><th class="num">缺扣數量</th><th>現貨（庫房/現場）</th><th>一鍵修復</th></tr></thead>
+              <thead><tr><th>PO#LINE / INV</th><th>出貨日</th><th>型號</th><th class="num">缺扣數量</th><th>庫房可用</th><th>一鍵修復</th></tr></thead>
               <tbody>
-                ${h.closedUndeducted.map(({ sc, missingQ, nonExcelWh, flPos }) => `
+                ${h.closedUndeducted.map(({ sc, missingQ, nonExcelWh }) => `
                   <tr>
                     <td><strong>${E.escapeHtml(getOrderNo(sc))}${sc.poLine ? '#' + E.escapeHtml(sc.poLine) : ''}</strong>${sc.invoiceNo ? ` <span class="badge badge-blue">${E.escapeHtml(sc.invoiceNo)}</span>` : ''}</td>
                     <td>${E.escapeHtml(sc.dueDate || '--')}</td>
                     <td><strong>${E.escapeHtml(sc.itemCode)}</strong></td>
                     <td class="num"><strong>${missingQ}</strong></td>
-                    <td>庫非Excel: <strong>${nonExcelWh}</strong> ／ 現場: <strong>${flPos}</strong></td>
+                    <td>庫房：<strong>${nonExcelWh}</strong></td>
                     <td style="white-space:nowrap;">
                       <button type="button" class="btn btn-danger btn-sm" data-hfix-deduct="${E.escapeHtml(sc.schedId)}" data-hfix-qty="${missingQ}">🚚 補扣(${missingQ})</button>
                       <button type="button" class="btn btn-outline btn-sm" data-hfix-exempt="${E.escapeHtml(sc.schedId)}">📌 免扣</button>
@@ -2122,7 +2229,7 @@ window.AppConsole = (function () {
   }
 
   function openCreateOrderModal() {
-    if (!S.auth.isAuthorized || S.auth.role !== 'admin') return E.showToast('僅限管理員', 'error');
+    if (!S.auth.isAuthorized || S.auth.role !== 'admin') return E.showToast('權限不足', 'error');
     const itemOpts = buildItemOptionsHtml(null, '', 'DUAL');
     const wrap = document.createElement('div');
     wrap.className = 'wms-modal-backdrop';
@@ -2227,7 +2334,7 @@ window.AppConsole = (function () {
   }
 
   function openEditOrderModal(orderNo) {
-    if (!S.auth.isAuthorized || S.auth.role !== 'admin') return E.showToast('僅限管理員', 'error');
+    if (!S.auth.isAuthorized || S.auth.role !== 'admin') return E.showToast('權限不足', 'error');
     const lines = Object.values(S.schedules || {})
       .filter(s => s && getOrderNo(s) === orderNo)
       .sort((a, b) => (Number(a.lineNo || a.poLine || 99) - Number(b.lineNo || b.poLine || 99)));
@@ -2416,7 +2523,6 @@ window.AppConsole = (function () {
               }
             };
             consumePool(whNonExcelPool[code], 'WH');
-            consumePool(flPool[code], 'FLOOR');
           }
         } else if (st === 'OPEN' && (oldStatusU === 'CLOSED' || oldStatusU === 'AUTO_CLOSED')) {
           nextRec.reopenedAt = ts;
@@ -3226,7 +3332,7 @@ window.AppConsole = (function () {
               <label>權限角色</label>
               <select id="wl-role" class="input" data-no-search="1">
                 <option value="operator">操作員</option>
-                <option value="admin">管理員</option>
+                <option value="admin">完整權限</option>
               </select>
             </div>
             <div style="display:flex; align-items:flex-end;"><button type="submit" class="btn btn-primary btn-block">＋ 加入</button></div>
@@ -3242,7 +3348,7 @@ window.AppConsole = (function () {
                 <tr>
                   <td><strong>${E.escapeHtml(u.email || u.key.replace(/,/g, '.'))}</strong></td>
                   <td>${E.escapeHtml(u.alias || '--')}</td>
-                  <td><span class="badge ${u.role === 'admin' ? 'badge-blue' : 'badge-green'}">${E.escapeHtml(u.role || 'operator')}</span></td>
+                  <td><span class="badge ${u.role === 'admin' ? 'badge-blue' : 'badge-green'}">${u.role === 'admin' ? '完整權限' : '操作員'}</span></td>
                   <td>${u.active === false ? '<span class="badge badge-red">停用</span>' : '<span class="badge badge-green">啟用</span>'}</td>
                   <td>
                     <button type="button" class="btn btn-outline btn-sm" data-wl-toggle="${E.escapeHtml(u.key)}">${u.active === false ? '啟用' : '停用'}</button>
@@ -3315,7 +3421,7 @@ window.AppConsole = (function () {
                   <td style="white-space:nowrap;">${fmtTs(l.serverTime)}</td>
                   <td><span class="badge badge-blue">${E.escapeHtml(l.action || '--')}</span></td>
                   <td><code>${E.escapeHtml(l.refTxId || '--')}</code></td>
-                  <td><strong>${E.escapeHtml(l.operatorAlias || '--')}</strong><div class="muted" style="font-size:0.74rem;">${E.escapeHtml(l.operatorEmail || '')}</div></td>
+                  <td><strong>${E.escapeHtml(stripAdminText(l.operatorAlias) || '')}</strong><div class="muted" style="font-size:0.74rem;">${E.escapeHtml(l.operatorEmail || '')}</div></td>
                   <td>${E.escapeHtml(l.reason || '--')}</td>
                 </tr>`).join('')}
             </tbody>
@@ -3336,8 +3442,12 @@ window.AppConsole = (function () {
 
     if (loginBtn) loginBtn.classList.toggle('hidden', isAuth);
     if (userBox) userBox.classList.toggle('hidden', !isAuth);
-    if (roleBadge) roleBadge.textContent = isAdmin ? '管理員' : '操作員';
-    if (aliasEl) aliasEl.textContent = (S.auth && (S.auth.alias || S.auth.email)) || '--';
+    if (roleBadge) { roleBadge.textContent = ''; roleBadge.classList.add('hidden'); roleBadge.style.display = 'none'; }
+    if (aliasEl) {
+      const cleanAlias = stripAdminText((S.auth && (S.auth.alias || S.auth.email)) || '');
+      aliasEl.textContent = cleanAlias;
+      aliasEl.classList.toggle('hidden', !cleanAlias);
+    }
 
     document.querySelectorAll('.console-only').forEach(el => el.classList.toggle('hidden', !isAuth));
     document.querySelectorAll('.admin-only').forEach(el => el.classList.toggle('hidden', !isAdmin));
@@ -3421,7 +3531,7 @@ window.AppConsole = (function () {
 
   async function handleLogin() {
     if (S.isDemoMode) {
-      S.auth = { isAuthorized: true, email: 'demo@local', alias: '展示管理員', role: 'admin' };
+      S.auth = { isAuthorized: true, email: 'demo@local', alias: '展示帳號', role: 'admin' };
       updateAuthUi();
       E.showToast('展示模式', 'success');
       return;
@@ -3508,22 +3618,23 @@ window.AppConsole = (function () {
   }
 
   function activateCalendarTabExplicitly() {
-    ensureCalendarTabAndPanel();
-    document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === 'calendar'));
-    document.querySelectorAll('.mnav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === 'calendar'));
-    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-calendar'));
-    if (S.ui) S.ui.activeTab = 'calendar';
-    CState.dirtyTabs.delete('calendar');
-    renderCalendarPanel();
-    scrollActiveNavIntoView('calendar');
+    CState.readinessSubView = 'CALENDAR';
+    switchTabSafe('readiness', { skipHistory: true });
+    CState.dirtyTabs.delete('readiness');
+    renderUnifiedReadinessPanel();
+    scrollActiveNavIntoView('readiness');
+    updateBackButtonUi();
   }
 
   function onTabChanged(tabName) {
+    applyNavReorgUi();
+    if (tabName === 'calendar') { activateCalendarTabExplicitly(); return; }
+    if (tabName === 'sim') { switchTabSafe('readiness', { skipHistory: true }); return; }
     CState.dirtyTabs.delete(tabName);
     scrollActiveNavIntoView(tabName);
+    updateBackButtonUi();
     if (tabName === 'inventory') initSmartInventorySearch();
     else if (tabName === 'readiness') renderUnifiedReadinessPanel();
-    else if (tabName === 'calendar') activateCalendarTabExplicitly();
     else if (tabName === 'trace') setTimeout(() => enhanceTracePanelWithOrderHistory(true), 50);
     else if (tabName === 'bom') renderBomConsole();
     else if (tabName === 'field') renderFieldPanel();
@@ -3580,6 +3691,7 @@ window.AppConsole = (function () {
     CState.initialized = true;
 
     injectConsoleStyles();
+    applyNavReorgUi();
     bindGlobalCalcSubmitGuard();
     ensureCalendarTabAndPanel();
     bindNavScrollAutoCenter();
@@ -3595,6 +3707,17 @@ window.AppConsole = (function () {
 
     document.addEventListener('click', e => {
       const btn = e.target.closest('.nav-tab[data-tab], .mnav-btn[data-tab]');
+      if (!btn || CState.isGoingBack) return;
+      const targetTab = btn.dataset.tab;
+      if (targetTab === 'sim') { e.preventDefault(); e.stopPropagation(); return; }
+      const curTab = (S.ui && S.ui.activeTab) || 'inventory';
+      if (targetTab && targetTab !== curTab) {
+        pushNavHistory({ tab: curTab, readinessSubView: CState.readinessSubView });
+      }
+    }, true);
+
+    document.addEventListener('click', e => {
+      const btn = e.target.closest('.nav-tab[data-tab], .mnav-btn[data-tab]');
       if (!btn) return;
       const tab = btn.dataset.tab;
       if (tab === 'calendar') {
@@ -3606,6 +3729,8 @@ window.AppConsole = (function () {
 
     setInterval(renderSyncHealthBadges, 300000);
 
+    applyNavReorgUi();
+    updateBackButtonUi();
     onDataUpdated();
     updateAuthUi();
   }
