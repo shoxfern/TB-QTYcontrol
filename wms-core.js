@@ -54,9 +54,8 @@ window._WmsInternal = (function () {
     shipColFilters: {},       // { status, date, invPo, item, qty, lot }
     invColFilters: {},        // { [colIdx]: keyword }
     readinessSubView: 'CARDS', // CARDS | CALENDAR | SEARCH
-    readinessUseScrapRate: false,
     readinessFilter: 'ALL',   // ALL | GREEN | RED
-    navHistory: [],           // [{ tab, readinessSubView }]
+    relHistory: [],           // 關聯跳轉堆疊：[{ type: 'ORDER_MODAL'|'TRACE', ... }]
     isGoingBack: false,
     reminderCollapsed: false,
     lastMasterSig: '',
@@ -88,7 +87,6 @@ window._WmsInternal = (function () {
     auditByRef: new Map(),            // refTxId -> auditLog
     auditBuiltLen: -1,
     allocNormal: null,
-    allocScrap: null,
     healthCache: null,
     healthCacheVersion: -1
   };
@@ -96,7 +94,6 @@ window._WmsInternal = (function () {
   function invalidateIndexes() {
     Idx.version++;
     Idx.allocNormal = null;
-    Idx.allocScrap = null;
     Idx.healthCache = null;
   }
 
@@ -806,15 +803,25 @@ window._WmsInternal = (function () {
       }
       #trace-output .wms-trace-calm-node * { color: #166534 !important; }
 
-      /* V7: 隱藏角色徽章、模擬試算分頁、獨立出貨月曆分頁與舊版全域搜尋框 */
+      /* V8: 隱藏角色徽章、模擬試算、獨立出貨月曆、重複出貨狀況標題與舊版全域搜尋框 */
       #auth-role-badge { display: none !important; }
       #inv-smart-search, #inv-search { display: none !important; }
       .nav-tab[data-tab="calendar"], .mnav-btn[data-tab="calendar"] { display: none !important; }
-      .nav-tab[data-tab="sim"], .mnav-btn[data-tab="sim"], #panel-sim { display: none !important; }
+      .nav-tab[data-tab="sim"], .mnav-btn[data-tab="sim"], #panel-sim,
+      .nav-tab[data-tab="simulation"], .mnav-btn[data-tab="simulation"], #panel-simulation,
+      .nav-tab[data-tab="simulator"], .mnav-btn[data-tab="simulator"], #panel-simulator { display: none !important; }
+      #panel-readiness > .panel-header { display: none !important; }
 
-      /* V7: 出貨狀況子檢視切換（總覽 / 日曆 / 查詢） */
+      /* V8: 出貨狀況頂部單列（左：總覽/日曆/查詢，右：Excel 導入/新增排程） */
+      .readiness-top-bar {
+        display: flex; justify-content: space-between; align-items: center;
+        gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
+      }
       .readiness-sub-switch {
-        display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;
+        display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      }
+      .readiness-top-actions {
+        display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
       }
       .readiness-sub-btn {
         border: 1px solid var(--border); background: var(--surface); color: var(--text);
@@ -824,21 +831,17 @@ window._WmsInternal = (function () {
       .readiness-sub-btn:hover { border-color: #93c5fd; background: #eff6ff; color: #1e3a8a; }
       .readiness-sub-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
-      /* V7: 全站上一頁導覽條 */
-      .wms-back-bar {
-        display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
+      /* V8: 關聯跳轉「上一頁」按鈕（用於詳情視窗底部與批號追溯操作列） */
+      .wms-rel-back-btn {
+        display: inline-flex; align-items: center; gap: 5px;
+        background: #fff; border: 1.5px solid #94a3b8; color: #1e293b;
+        border-radius: 8px; padding: 6px 13px; font-size: 0.86rem; font-weight: 700;
+        cursor: pointer; white-space: nowrap; transition: all 0.14s ease;
       }
-      .wms-back-bar.hidden { display: none !important; }
-      .wms-back-btn {
-        display: inline-flex; align-items: center; gap: 6px;
-        background: #fff; border: 1.5px solid #cbd5e1; color: #1e293b;
-        border-radius: 999px; padding: 5px 14px; font-size: 0.85rem; font-weight: 700;
-        cursor: pointer; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
-        transition: all 0.14s ease;
-      }
-      .wms-back-btn:hover {
-        border-color: #2563eb; background: #eff6ff; color: #1d4ed8;
-        transform: translateX(-1px);
+      .wms-rel-back-btn:hover { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+      .btn-icon-sq {
+        min-width: 34px; padding: 4px 8px !important; white-space: nowrap;
+        display: inline-flex; align-items: center; justify-content: center;
       }
 
       /* V7: 表頭單欄搜尋 */
@@ -870,6 +873,7 @@ window._WmsInternal = (function () {
       }
       .wms-col-popover-row { display: flex; gap: 6px; align-items: center; }
       .wms-col-popover-row input { flex: 1 1 auto; min-width: 0; }
+      .wms-col-popover-row button { flex: 0 0 auto; white-space: nowrap; }
       .col-filter-active-bar {
         display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
         margin: 0 0 8px; font-size: 0.8rem;
@@ -1570,7 +1574,7 @@ window._WmsInternal = (function () {
       seen.add(lotNo);
       const opt = {
         value: lotNo, label: lotNo, display: lotNo, qty, isPrimaryPos: qty > 0,
-        badge: qty > 0 ? `${primaryLabel}餘 ${qty}` : `${primaryLabel}負餘 ${qty}`,
+        badge: `${primaryLabel} ${qty}`,
         badgeCls: qty > 0 ? 'badge-green' : 'badge-red',
         searchText: `${lotNo} ${itemCode} ${qty}`.toLowerCase()
       };
@@ -1582,7 +1586,7 @@ window._WmsInternal = (function () {
         const { lotNo, qty: oQty } = otherArr[i];
         if (seen.has(lotNo)) continue;
         seen.add(lotNo);
-        otherOpts.push({ value: lotNo, label: lotNo, display: lotNo, qty: 0, isPrimaryPos: false, badge: `${otherLabel}餘 ${oQty}`, badgeCls: 'badge-blue', searchText: `${lotNo} ${itemCode}`.toLowerCase() });
+        otherOpts.push({ value: lotNo, label: lotNo, display: lotNo, qty: 0, isPrimaryPos: false, badge: `${otherLabel} ${oQty}`, badgeCls: 'badge-blue', searchText: `${lotNo} ${itemCode}`.toLowerCase() });
       }
       const histArr = Idx.histLotsByItem.get(itemCode) || [];
       for (let i = 0; i < histArr.length && histOpts.length < 15; i++) {
@@ -1635,13 +1639,22 @@ window._WmsInternal = (function () {
     }
     if (remain > 0.0001) {
       if (allocs.length > 0) allocs[allocs.length - 1].qty = E.roundQty(allocs[allocs.length - 1].qty + remain);
-      else allocs.push({ lotNo: 'UNASSIGNED-NEG', qty: remain });
+      else allocs.push({ lotNo: '無批號', qty: remain });
     }
     return allocs;
   }
 
   function emailToKey(email) { return String(email || '').trim().toLowerCase().replace(/\./g, ','); }
-  function genId(prefix) { return `${prefix}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`; }
+  let _idLastSec = '';
+  let _idSeq = 0;
+  function genId() {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const secKey = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    if (secKey === _idLastSec) _idSeq++;
+    else { _idLastSec = secKey; _idSeq = 1; }
+    return `${secKey}-${String(_idSeq).padStart(2, '0')}`;
+  }
   function serverNow() { return (!S.isDemoMode && typeof firebase !== 'undefined' && firebase.database && firebase.database.ServerValue) ? firebase.database.ServerValue.TIMESTAMP : Date.now(); }
   function ensureFirebaseRefs() {
     if (S.isDemoMode || typeof firebase === 'undefined' || !firebase.apps || !firebase.apps.length) return;
@@ -1797,7 +1810,7 @@ window._WmsInternal = (function () {
   function resolveLotDisplayInvoice(itemCode, lotNo) {
     const code = String(itemCode || '').trim();
     const lot = String(lotNo || '').trim();
-    if (!lot || lot === '--' || lot === '待補進貨批號') return '';
+    if (!lot || lot === '--' || lot === '待補進貨批號' || lot === '缺料' || lot === '無批號' || lot === '目前無批號') return '';
     if (/^PRE\.INV\d+/i.test(lot)) return lot;
     const cleanInv = (v) => {
       const s = String(v || '').trim();
@@ -1882,16 +1895,15 @@ window._WmsInternal = (function () {
     pop.className = 'wms-col-popover';
     pop.innerHTML = `
       <div class="wms-col-popover-head">
-        <span>🔍 篩選「${E.escapeHtml(title)}」</span>
+        <span>🔍 ${E.escapeHtml(title)}</span>
         <button type="button" class="btn btn-outline btn-sm" data-cp-close style="padding:1px 6px;">✕</button>
       </div>
       <div class="wms-col-popover-row">
-        <input type="text" class="input" data-cp-input value="${E.escapeHtml(currentVal || '')}" placeholder="輸入關鍵字（空白＝全部）" autocomplete="off" />
+        <input type="text" class="input" data-cp-input value="${E.escapeHtml(currentVal || '')}" placeholder="關鍵字" autocomplete="off" />
         <button type="button" class="btn btn-primary btn-sm" data-cp-ok>確定</button>
       </div>
-      <div style="display:flex; justify-content:space-between; margin-top:7px;">
-        <button type="button" class="btn btn-outline btn-sm" data-cp-clear>清除此欄</button>
-        <span class="muted" style="font-size:0.72rem; align-self:center;">Enter 套用 / Esc 關閉</span>
+      <div style="display:flex; justify-content:flex-end; margin-top:7px;">
+        <button type="button" class="btn btn-outline btn-sm" data-cp-clear>清除</button>
       </div>`;
     document.body.appendChild(pop);
 
@@ -1938,7 +1950,7 @@ window._WmsInternal = (function () {
       const curVal = String(filterMap[def.key] || '').trim();
       th.classList.add('th-filterable');
       th.classList.toggle('has-filter', Boolean(curVal));
-      th.title = `點擊篩選「${label}」欄位`;
+      th.title = `篩選 ${label}`;
       th.innerHTML = `${E.escapeHtml(label)}<span class="th-filter-ico">🔍</span>${curVal ? `<span class="th-filter-tag">${E.escapeHtml(curVal)}</span>` : ''}`;
       th.onclick = (e) => {
         e.stopPropagation();
@@ -1951,6 +1963,13 @@ window._WmsInternal = (function () {
     });
   }
 
+  function isSimTabEl(el) {
+    if (!el) return false;
+    const t = String((el.dataset && el.dataset.tab) || '').toLowerCase();
+    const txt = String(el.textContent || '');
+    return txt.includes('模擬試算') || t === 'sim' || t === 'simulation' || t === 'simulator';
+  }
+
   function applyNavReorgUi() {
     // 1. 出貨評估 -> 出貨狀況
     document.querySelectorAll('.nav-tab[data-tab="readiness"], .mnav-btn[data-tab="readiness"]').forEach(btn => {
@@ -1960,101 +1979,142 @@ window._WmsInternal = (function () {
         btn.textContent = '📊 出貨狀況';
       }
     });
-    const rdPanel = document.getElementById('panel-readiness');
-    if (rdPanel) {
-      const h2 = rdPanel.querySelector('.panel-header h2');
-      if (h2) h2.textContent = '📊 出貨狀況';
-      rdPanel.querySelectorAll('button, a').forEach(el => {
-        if (el.textContent && el.textContent.includes('模擬試算')) el.style.display = 'none';
-        if (el.dataset && el.dataset.tab === 'sim') el.style.display = 'none';
-      });
-    }
-    // 2. 隱藏模擬試算與獨立出貨月曆分頁
-    document.querySelectorAll('.nav-tab[data-tab="sim"], .mnav-btn[data-tab="sim"], #panel-sim, .nav-tab[data-tab="calendar"], .mnav-btn[data-tab="calendar"]').forEach(el => {
+
+    // 2. 徹底移除「模擬試算」分頁按鈕、對應面板與頁面內入口按鈕
+    const simTabIds = new Set(['sim', 'simulation', 'simulator']);
+    document.querySelectorAll('.nav-tab, .mnav-btn, button, a').forEach(el => {
+      if (isSimTabEl(el)) {
+        if (el.dataset && el.dataset.tab) simTabIds.add(el.dataset.tab);
+        el.remove();
+      }
+    });
+    simTabIds.forEach(tid => {
+      const p = document.getElementById(`panel-${tid}`);
+      if (p) p.remove();
+    });
+    document.querySelectorAll('.tab-panel').forEach(sec => {
+      const h = sec.querySelector('h2, h3');
+      if (h && h.textContent && h.textContent.includes('模擬試算')) sec.remove();
+    });
+
+    // 3. 隱藏獨立出貨月曆分頁與舊版最上方上一頁橫條
+    document.querySelectorAll('.nav-tab[data-tab="calendar"], .mnav-btn[data-tab="calendar"]').forEach(el => {
       el.style.display = 'none';
     });
+    const legacyBackBar = document.getElementById('wms-back-bar');
+    if (legacyBackBar) legacyBackBar.remove();
   }
 
-  function ensureBackBar() {
-    const main = document.querySelector('main.container');
-    if (!main) return null;
-    let bar = document.getElementById('wms-back-bar');
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.id = 'wms-back-bar';
-      bar.className = 'wms-back-bar hidden';
-      bar.innerHTML = `<button type="button" class="wms-back-btn" id="btn-wms-go-back">⬅️ 上一頁</button>`;
-      main.insertBefore(bar, main.firstChild);
-      bar.querySelector('#btn-wms-go-back').addEventListener('click', goBackPrevPage);
+  function hasRelJump() {
+    return Array.isArray(CState.relHistory) && CState.relHistory.length > 0;
+  }
+
+  function peekRelJump() {
+    return hasRelJump() ? CState.relHistory[CState.relHistory.length - 1] : null;
+  }
+
+  function pushRelJump(entry) {
+    if (!entry || CState.isGoingBack) return;
+    CState.relHistory.push({ ...entry });
+    if (CState.relHistory.length > 20) CState.relHistory.shift();
+    updateTraceBackBtn();
+  }
+
+  function popRelJump() {
+    if (!hasRelJump()) return null;
+    const item = CState.relHistory.pop();
+    updateTraceBackBtn();
+    return item;
+  }
+
+  function clearRelHistory() {
+    CState.relHistory = [];
+    updateTraceBackBtn();
+  }
+
+  function updateTraceBackBtn() {
+    const panel = document.getElementById('panel-trace');
+    const existing = document.getElementById('btn-trace-rel-back');
+    const top = peekRelJump();
+    const shouldShow = Boolean(panel && top && top.type === 'ORDER_MODAL');
+    if (!shouldShow) {
+      if (existing) existing.remove();
+      return;
     }
-    return bar;
-  }
+    if (existing) return;
 
-  function updateBackButtonUi() {
-    const bar = ensureBackBar();
-    if (!bar) return;
-    const hasHist = Array.isArray(CState.navHistory) && CState.navHistory.length > 0;
-    bar.classList.toggle('hidden', !hasHist);
-    if (hasHist) {
-      const top = CState.navHistory[CState.navHistory.length - 1];
-      const nameMap = {
-        inventory: '即時庫存', readiness: '出貨狀況', calendar: '出貨狀況',
-        trace: '批號追溯', bom: '製程 BOM',
-        field: '現場登錄', ledger: '流水帳', admin: '主控台'
-      };
-      const subMap = { CARDS: '總覽', CALENDAR: '日曆', SEARCH: '查詢' };
-      const subTxt = (top.tab === 'readiness' && top.readinessSubView && subMap[top.readinessSubView])
-        ? `·${subMap[top.readinessSubView]}` : '';
-      const btn = bar.querySelector('#btn-wms-go-back');
-      if (btn) btn.textContent = `⬅️ 上一頁（${nameMap[top.tab] || top.tab || ''}${subTxt}）`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'btn-trace-rel-back';
+    btn.className = 'wms-rel-back-btn';
+    btn.textContent = '⬅️ 上一頁';
+    btn.title = '回到剛才查看的訂單詳情';
+    btn.addEventListener('click', () => execRelBack());
+
+    const runBtn = document.getElementById('btn-run-trace');
+    if (runBtn && runBtn.parentNode) {
+      runBtn.parentNode.insertBefore(btn, runBtn.nextSibling);
+    } else {
+      const head = panel.querySelector('.panel-header');
+      if (head) head.appendChild(btn);
+      else panel.insertBefore(btn, panel.firstChild);
     }
   }
 
-  function pushNavHistory(entry) {
-    if (!entry || !entry.tab || CState.isGoingBack) return;
-    let normTab = entry.tab;
-    let subView = entry.readinessSubView || CState.readinessSubView || 'CARDS';
-    if (normTab === 'calendar') { normTab = 'readiness'; subView = 'CALENDAR'; }
-    if (normTab === 'sim') return;
-    const last = CState.navHistory[CState.navHistory.length - 1];
-    if (last && last.tab === normTab && (normTab !== 'readiness' || last.readinessSubView === subView)) return;
-    CState.navHistory.push({ tab: normTab, readinessSubView: subView });
-    if (CState.navHistory.length > 25) CState.navHistory.shift();
-    updateBackButtonUi();
-  }
-
-  function goBackPrevPage() {
-    if (!Array.isArray(CState.navHistory) || CState.navHistory.length === 0) return;
-    const entry = CState.navHistory.pop();
+  function execRelBack(closeModalFn = null) {
+    const entry = popRelJump();
+    if (!entry) {
+      if (typeof closeModalFn === 'function') closeModalFn();
+      return;
+    }
     CState.isGoingBack = true;
     try {
-      if (entry.tab === 'readiness' && entry.readinessSubView) {
-        CState.readinessSubView = entry.readinessSubView;
+      if (typeof closeModalFn === 'function') closeModalFn();
+      if (entry.type === 'ORDER_MODAL') {
+        if (entry.tab === 'readiness' && entry.readinessSubView) {
+          CState.readinessSubView = entry.readinessSubView;
+        }
+        switchTabSafe(entry.tab || 'readiness', { skipClearRel: true });
+        if (entry.tab === 'readiness' && window._WmsInternal && window._WmsInternal.renderUnifiedReadinessPanel) {
+          setTimeout(() => window._WmsInternal.renderUnifiedReadinessPanel(), 15);
+        }
+        setTimeout(() => {
+          CState.isGoingBack = false;
+          updateTraceBackBtn();
+          if (entry.schedId && window._WmsInternal && window._WmsInternal.openOrderDetailModal) {
+            window._WmsInternal.openOrderDetailModal(entry.schedId, entry.expandKey || '');
+          }
+        }, 45);
+        return;
       }
-      switchTabSafe(entry.tab, { skipHistory: true });
-      if (entry.tab === 'readiness' && window._WmsInternal && window._WmsInternal.renderUnifiedReadinessPanel) {
-        setTimeout(() => window._WmsInternal.renderUnifiedReadinessPanel(), 20);
+      if (entry.type === 'TRACE') {
+        switchTabSafe('trace', { skipClearRel: true });
+        const inp = document.getElementById('trace-lot-input');
+        const runBtn = document.getElementById('btn-run-trace');
+        if (inp && entry.lotKw && inp.value.trim() !== entry.lotKw) {
+          inp.value = entry.lotKw;
+          if (runBtn) runBtn.click();
+        }
       }
     } finally {
       setTimeout(() => {
         CState.isGoingBack = false;
-        updateBackButtonUi();
+        updateTraceBackBtn();
       }, 60);
     }
   }
 
   function switchTabSafe(tabName, opts = null) {
-    const skipHist = Boolean(opts && opts.skipHistory);
+    const skipClearRel = Boolean(opts && (opts.skipClearRel || opts.skipHistory));
     let targetTab = tabName;
     if (targetTab === 'calendar') {
       targetTab = 'readiness';
       CState.readinessSubView = 'CALENDAR';
-    } else if (targetTab === 'sim') {
+    } else if (/^(sim|simulation|simulator)$/i.test(String(targetTab || ''))) {
       targetTab = 'readiness';
     }
-    const curTab = (S.ui && S.ui.activeTab) || 'inventory';
-    if (!skipHist && !CState.isGoingBack && targetTab && targetTab !== curTab) {
-      pushNavHistory({ tab: curTab, readinessSubView: CState.readinessSubView });
+    if (!skipClearRel && !CState.isGoingBack) {
+      clearRelHistory();
     }
     if (typeof E.switchTab === 'function') {
       E.switchTab(targetTab);
@@ -2063,7 +2123,7 @@ window._WmsInternal = (function () {
       if (btn) btn.click();
     }
     scrollActiveNavIntoView(targetTab);
-    updateBackButtonUi();
+    updateTraceBackBtn();
     if (targetTab === 'readiness' && window._WmsInternal && window._WmsInternal.renderUnifiedReadinessPanel) {
       setTimeout(() => window._WmsInternal.renderUnifiedReadinessPanel(), 15);
     }
@@ -2232,7 +2292,7 @@ window._WmsInternal = (function () {
       outRows.push({ itemCode, lotNo: l.lotNo, inDate: l.inDate, qty: take, role: roleTag });
     }
     if (allowShortage && remain > 0.0001) {
-      outRows.push({ itemCode, lotNo: '待補進貨批號', inDate: '--', qty: remain, role: 'SHORTAGE' });
+      outRows.push({ itemCode, lotNo: '缺料', inDate: '--', qty: remain, role: 'SHORTAGE' });
     }
     return { taken: takenTotal, remain };
   }
@@ -2300,10 +2360,9 @@ window._WmsInternal = (function () {
     return mergeBreakdownRows(rows);
   }
 
-  function computeGlobalOrderMaterialAllocations(useScrapRate = false) {
+  function computeGlobalOrderMaterialAllocations() {
     ensureIndexes();
-    if (!useScrapRate && Idx.allocNormal) return Idx.allocNormal;
-    if (useScrapRate && Idx.allocScrap) return Idx.allocScrap;
+    if (Idx.allocNormal) return Idx.allocNormal;
 
     const pool = buildVirtualLotPool();
     const resultMap = {};
@@ -2362,15 +2421,11 @@ window._WmsInternal = (function () {
         const nextVisit = new Set(visiting);
         nextVisit.add(itemCode);
         const steps = bom.steps.slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
-        let factor = 1;
-        steps.slice().reverse().forEach(st => {
-          const sr = useScrapRate ? Math.min(89, Math.max(0, Number(st.scrapRate) || 0)) : 0;
-          const stepNeed = useScrapRate ? E.roundQty((toProduce * factor) / Math.max(0.1, 1 - sr / 100)) : toProduce;
-          if (useScrapRate) factor = factor / Math.max(0.1, 1 - sr / 100);
+        steps.forEach(st => {
           (st.inputs || []).forEach(inp => {
             const u = Number(inp.qtyPerUnit) || 0;
             if (inp.itemCode && u > 0) {
-              allocateRecursive(inp.itemCode, E.roundQty(stepNeed * u), false, depth + 1, rowsOut, nextVisit);
+              allocateRecursive(inp.itemCode, E.roundQty(toProduce * u), false, depth + 1, rowsOut, nextVisit);
             }
           });
         });
@@ -2390,8 +2445,7 @@ window._WmsInternal = (function () {
       };
     });
 
-    if (useScrapRate) Idx.allocScrap = resultMap;
-    else Idx.allocNormal = resultMap;
+    Idx.allocNormal = resultMap;
     return resultMap;
   }
 
@@ -2478,7 +2532,7 @@ window._WmsInternal = (function () {
       const th = ths[Number(k)];
       const title = (th && (th.dataset.baseTitle || th.textContent)) || `欄${Number(k) + 1}`;
       return `<span class="col-filter-chip">${E.escapeHtml(title)}：${E.escapeHtml(v)} <button type="button" data-inv-clr="${E.escapeHtml(k)}">✕</button></span>`;
-    }).join('') + `<button type="button" class="btn btn-outline btn-sm" id="btn-inv-clr-all">清除全部篩選</button>`;
+    }).join('') + `<button type="button" class="btn btn-outline btn-sm" id="btn-inv-clr-all">清除</button>`;
 
     bar.querySelectorAll('[data-inv-clr]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2578,7 +2632,7 @@ window._WmsInternal = (function () {
       if (activeFilters.length > 0 && rows.length > 0 && visibleCount === 0) {
         const trEmpty = document.createElement('tr');
         trEmpty.className = 'smart-empty-row';
-        trEmpty.innerHTML = `<td colspan="${visibleCols}" class="empty-state">查無符合目前欄位篩選的資料</td>`;
+        trEmpty.innerHTML = `<td colspan="${visibleCols}" class="empty-state">查無資料</td>`;
         tbody.appendChild(trEmpty);
       }
     } finally {
@@ -2600,7 +2654,7 @@ window._WmsInternal = (function () {
     if (rows.length === 0) return E.showToast('無資料可匯出', 'error');
 
     const esc = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-    const headers = ['型號', '品名', '圖號', '料號', '類別', '庫房帳', '現場帳', '全廠合計', '安全庫存', '批號餘量'];
+    const headers = ['型號', '品名', '圖號', '料號', '類別', '庫房', '現場', '全廠', '安全量', '批號'];
     const lines = [headers.map(esc).join(',')];
 
     rows.forEach(tr => {
@@ -2676,7 +2730,7 @@ window._WmsInternal = (function () {
     openReasonModal, buildItemOptionsHtml, commitMultiPath, switchTabSafe,
     stripAdminText, nextPreInvLot, resolveLotDisplayInvoice, resolveStepName,
     openColFilterPopover, closeColFilterPopover, decorateFilterableHeaders,
-    applyNavReorgUi, ensureBackBar, updateBackButtonUi, pushNavHistory, goBackPrevPage,
+    applyNavReorgUi, isSimTabEl, hasRelJump, peekRelJump, pushRelJump, popRelJump, clearRelHistory, updateTraceBackBtn, execRelBack,
     scrollActiveNavIntoView, bindNavScrollAutoCenter, renderSyncHealthBadges,
     getInboundLotsFifoForMaterial, computeGlobalOrderMaterialAllocations,
     computeOrderMaterialFifo, getOrderMaterialPack,

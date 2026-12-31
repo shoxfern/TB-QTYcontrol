@@ -29,7 +29,7 @@ window.AppConsole = (function () {
     getSmartLotOptions, confirmNegativeLotGuard, autoAllocateFifoFromList,
     emailToKey, genId, serverNow, ensureFirebaseRefs, formatLocationFlow, formatOrderTag,
     openReasonModal, buildItemOptionsHtml, commitMultiPath, switchTabSafe,
-    stripAdminText, nextPreInvLot, applyNavReorgUi, pushNavHistory, updateBackButtonUi,
+    stripAdminText, nextPreInvLot, applyNavReorgUi, isSimTabEl, clearRelHistory, updateTraceBackBtn,
     scrollActiveNavIntoView, bindNavScrollAutoCenter, renderSyncHealthBadges,
     computeGlobalOrderMaterialAllocations, getOrderMaterialPack,
     enhanceAndFilterInventoryTable, initSmartInventorySearch,
@@ -52,7 +52,7 @@ window.AppConsole = (function () {
     const mount = document.getElementById('console-field-mount');
     if (!mount) return;
     if (!S.auth.isAuthorized) {
-      mount.innerHTML = `<div class="empty-state">請先登入。</div>`;
+      mount.innerHTML = `<div class="empty-state">請先登入</div>`;
       return;
     }
 
@@ -67,7 +67,7 @@ window.AppConsole = (function () {
 
     const replaceBanner = CState.replacesTxId ? `
       <div class="replace-banner">
-        <div><strong>🔁 重開</strong> 原單 <code>${E.escapeHtml(CState.replacesTxId)}</code></div>
+        <div><strong>🔁 更正重開中</strong></div>
         <button type="button" class="btn btn-outline btn-sm" id="btn-cancel-replace">取消</button>
       </div>` : '';
 
@@ -116,7 +116,7 @@ window.AppConsole = (function () {
     const initLoc = (draft && draft.location) || 'WH';
     const initItem = (draft && draft.itemCode) || '';
     const initQty = (draft && draft.qty != null) ? draft.qty : 1;
-    const initLot = (draft && draft.lotNo) || `IN-${localTodayStr(0).replace(/-/g, '').slice(2)}`;
+    const initLot = (draft && draft.lotNo) || '';
 
     card.innerHTML = `
       <form id="form-inbound">
@@ -136,12 +136,12 @@ window.AppConsole = (function () {
           <select id="fi-item" class="input" required>${buildItemOptionsHtml(null, initItem, 'DUAL')}</select>
         </div>
         <div class="form-row-2">
-          <div><label>批號 / 單號</label><div id="fi-lot-slot"></div></div>
-          <div><label>數量（可打算式）</label><input type="number" id="fi-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required /></div>
+          <div><label>進貨批號 *</label><div id="fi-lot-slot"></div></div>
+          <div><label>數量</label><input type="number" id="fi-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required /></div>
         </div>
         <div class="form-row-2">
-          <div><label>廠商（選填）</label><input type="text" id="fi-supplier" class="input" placeholder="如：訓豐、金展..." /></div>
-          <div><label>備註（選填）</label><input type="text" id="fi-note" class="input" placeholder="選填" /></div>
+          <div><label>廠商</label><input type="text" id="fi-supplier" class="input" placeholder="如：訓豐、金展..." /></div>
+          <div><label>備註</label><input type="text" id="fi-note" class="input" /></div>
         </div>
         <button type="submit" class="btn btn-primary btn-block">✅ 送出</button>
       </form>`;
@@ -149,7 +149,7 @@ window.AppConsole = (function () {
     const itemSel = card.querySelector('#fi-item');
     const locSel = card.querySelector('#fi-loc');
     const lotCombo = mountSearchCombo(card.querySelector('#fi-lot-slot'), {
-      allowCustom: true, required: true, value: initLot, placeholder: '批號',
+      allowCustom: true, required: true, value: initLot, placeholder: '進貨批號',
       options: getSmartLotOptions(itemSel.value, locSel.value, true)
     });
     const refreshLots = () => lotCombo.setOptions(getSmartLotOptions(itemSel.value, locSel.value, true));
@@ -215,7 +215,7 @@ window.AppConsole = (function () {
         <div class="form-row-2">
           <div><label>調撥日期</label><input type="date" id="ft-date" class="input" value="${E.escapeHtml(initDate)}" required /></div>
           <div>
-            <label>訂單（選填）</label>
+            <label>訂單</label>
             <select id="ft-sched" class="input">
               <option value="">-- 不綁訂單 --</option>
               ${openScheds.map(sc => `<option value="${E.escapeHtml(sc.schedId)}" ${sc.schedId === initSched ? 'selected' : ''}>${E.escapeHtml(getOrderNo(sc) + (sc.poLine ? '#' + sc.poLine : '') + ' — ' + sc.itemCode + ' × ' + sc.qty + ' (' + (sc.dueDate || '待排期') + ')')}</option>`).join('')}
@@ -233,7 +233,7 @@ window.AppConsole = (function () {
             <input type="number" id="ft-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required />
           </div>
         </div>
-        <div class="form-row"><label>備註（選填）</label><input type="text" id="ft-note" class="input" placeholder="選填" /></div>
+        <div class="form-row"><label>備註</label><input type="text" id="ft-note" class="input" /></div>
         <button type="submit" class="btn btn-primary btn-block">🔄 送出</button>
       </form>`;
 
@@ -280,7 +280,7 @@ window.AppConsole = (function () {
       const map = getSourceLoc() === 'WH' ? (S.computed.whLots || {}) : (S.computed.lots || {});
       const avail = E.roundQty(map[`${itemSel.value}||${lot}`] || 0);
       if (avail > 0) qtyInp.value = String(avail);
-      else E.showToast('此批無餘量', 'error');
+      else E.showToast('此批無庫存', 'error');
     });
 
     card.querySelector('#form-transfer').addEventListener('submit', async e => {
@@ -370,10 +370,10 @@ window.AppConsole = (function () {
         <div class="form-row-2">
           <div>
             <div class="qty-label-row"><label>產出批號</label><button type="button" class="qty-fill-btn" id="btn-fw-auto-lot">↺ 自動</button></div>
-            <input type="text" id="fw-lot" class="input" value="${E.escapeHtml(initLot)}" placeholder="自動產生或手動輸入" required />
+            <input type="text" id="fw-lot" class="input" value="${E.escapeHtml(initLot)}" placeholder="批號" required />
           </div>
           <div>
-            <label>訂單（選填）</label>
+            <label>訂單</label>
             <select id="fw-sched" class="input">
               <option value="">-- 不綁訂單 --</option>
               ${openScheds.map(sc => `<option value="${E.escapeHtml(sc.schedId)}" ${draft && draft.schedId === sc.schedId ? 'selected' : ''}>${E.escapeHtml(getOrderNo(sc) + (sc.poLine ? '#' + sc.poLine : '') + ' — ' + sc.itemCode + ' × ' + sc.qty)}</option>`).join('')}
@@ -386,7 +386,7 @@ window.AppConsole = (function () {
           <div><label>待重工數</label><input type="number" id="fw-rework" class="input" min="0" step="0.0001" value="${initRework}" /></div>
         </div>
         <div id="fw-mat-alloc-area" style="margin:10px 0;"></div>
-        <div class="form-row"><label>備註（選填）</label><input type="text" id="fw-note" class="input" placeholder="選填" /></div>
+        <div class="form-row"><label>備註</label><input type="text" id="fw-note" class="input" /></div>
         <button type="submit" class="btn btn-primary btn-block">⚙️ 送出</button>
       </form>`;
 
@@ -467,7 +467,7 @@ window.AppConsole = (function () {
         const matLotInps = matArea.querySelectorAll('.fw-splits-box .wms-combo-input');
         for (const el of matLotInps) {
           const v = el.value.trim();
-          if (v && v !== 'UNASSIGNED-NEG') return v;
+          if (v && v !== 'UNASSIGNED-NEG' && v !== '無批號' && v !== '目前無批號') return v;
         }
         return '';
       }
@@ -600,7 +600,7 @@ window.AppConsole = (function () {
         </div>
         <div id="fo-wh-warn" class="hidden"></div>
         <div class="form-row">
-          <label>訂單（選填，自動帶數量）</label>
+          <label>訂單</label>
           <select id="fo-sched" class="input">
             <option value="">-- 不綁訂單 --</option>
             ${openScheds.map(sc => {
@@ -615,7 +615,7 @@ window.AppConsole = (function () {
         </div>
         <div class="form-row-2">
           <div><label>出貨數量</label><input type="number" id="fo-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required /></div>
-          <div><label>INVOICE（必填）</label><input type="text" id="fo-inv" class="input" value="${E.escapeHtml(initInv)}" placeholder="請輸入 INVOICE" required /></div>
+          <div><label>INVOICE *</label><input type="text" id="fo-inv" class="input" value="${E.escapeHtml(initInv)}" placeholder="INVOICE" required /></div>
         </div>
         <button type="submit" class="btn btn-success btn-block">🚚 送出</button>
       </form>`;
@@ -752,14 +752,14 @@ window.AppConsole = (function () {
           <div><label>報廢批號</label><div id="fs-lot-slot"></div></div>
           <div>
             <div class="qty-label-row">
-              <label>數量（正數）</label>
+              <label>數量</label>
               <button type="button" class="qty-fill-btn" id="btn-fs-fill-all">全帶</button>
             </div>
             <input type="number" id="fs-qty" class="input" min="0.0001" step="0.0001" value="${initQty}" required />
           </div>
         </div>
         <div class="form-row">
-          <label>原因（必填）</label>
+          <label>原因 *</label>
           <div class="reason-chip-bar">
             ${quickReasons.map(r => `<button type="button" class="reason-chip" data-rchip="${E.escapeHtml(r)}">${E.escapeHtml(r)}</button>`).join('')}
           </div>
@@ -798,7 +798,7 @@ window.AppConsole = (function () {
       const map = locSel.value === 'WH' ? (S.computed.whLots || {}) : (S.computed.lots || {});
       const avail = E.roundQty(map[`${itemSel.value}||${lot}`] || 0);
       if (avail > 0) qtyInp.value = String(avail);
-      else E.showToast('此批無餘量', 'error');
+      else E.showToast('此批無庫存', 'error');
     });
 
     card.querySelectorAll('[data-rchip]').forEach(btn => {
@@ -857,11 +857,11 @@ window.AppConsole = (function () {
     const initLoc = (draft && draft.location) || 'FLOOR';
     const initItem = (draft && draft.itemCode) || '';
     const initQty = (draft && draft.qty != null) ? draft.qty : 0;
-    const initLot = (draft && draft.lotNo) || `ADJ-${localTodayStr(0).replace(/-/g, '').slice(2)}`;
+    const initLot = (draft && draft.lotNo) || `INV.C-${localTodayStr(0).replace(/-/g, '').slice(2)}`;
 
     card.innerHTML = `
       <form id="form-adjust">
-        <h3 style="margin-top:0;">⚖️ 盤點（+補 / -扣）</h3>
+        <h3 style="margin-top:0;">⚖️ 盤點</h3>
         <div class="form-row-2">
           <div><label>調整日期</label><input type="date" id="fa-date" class="input" value="${E.escapeHtml(initDate)}" required /></div>
           <div>
@@ -878,8 +878,8 @@ window.AppConsole = (function () {
           <div><label>批號</label><div id="fa-lot-slot"></div></div>
         </div>
         <div class="form-row-2">
-          <div><label>差額（+10 / -5）</label><input type="number" id="fa-qty" class="input" step="0.0001" value="${initQty}" required /></div>
-          <div><label>原因（必填）</label><input type="text" id="fa-reason" class="input" placeholder="輸入盤點原因" required /></div>
+          <div><label>差額</label><input type="number" id="fa-qty" class="input" step="0.0001" value="${initQty}" required /></div>
+          <div><label>原因 *</label><input type="text" id="fa-reason" class="input" placeholder="輸入盤點原因" required /></div>
         </div>
         <button type="submit" class="btn btn-primary btn-block">⚖️ 送出</button>
       </form>`;
@@ -940,7 +940,7 @@ window.AppConsole = (function () {
     const mount = document.getElementById('console-ledger-mount');
     if (!mount) return;
     if (!S.auth.isAuthorized) {
-      mount.innerHTML = `<div class="empty-state">請先登入。</div>`;
+      mount.innerHTML = `<div class="empty-state">請先登入</div>`;
       return;
     }
 
@@ -957,14 +957,14 @@ window.AppConsole = (function () {
     mount.innerHTML = `
       <div class="panel-header"><h2>📑 流水帳</h2></div>
       <div class="filter-bar">
-        <input type="text" id="ledger-search-inp" class="input" value="${E.escapeHtml(CState.ledgerSearch)}" placeholder="🔍 搜單號 / 型號 / 批號 / PO" autocomplete="off" />
+        <input type="text" id="ledger-search-inp" class="input" value="${E.escapeHtml(CState.ledgerSearch)}" placeholder="🔍 搜日期 / 型號 / 批號 / PO / INVOICE" autocomplete="off" />
         <div class="chip-group" id="ledger-status-chips">
           ${chips.map(c => `<button type="button" class="chip ${CState.ledgerStatus === c.id ? 'active' : ''}" data-lstat="${c.id}">${c.label}</button>`).join('')}
         </div>
       </div>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>日期 / 單號</th><th>類型 / 庫別</th><th>型號 / 批號</th><th class="num">良品</th><th class="num">報廢/重工</th><th>訂單 / 操作人</th><th>操作</th></tr></thead>
+          <thead><tr><th>日期</th><th>類型 / 庫別</th><th>型號 / 批號</th><th class="num">良品</th><th class="num">報廢/重工</th><th>訂單 / 操作人</th><th>操作</th></tr></thead>
           <tbody id="ledger-tbody"></tbody>
         </table>
       </div>`;
@@ -1010,7 +1010,7 @@ window.AppConsole = (function () {
       .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
 
     if (list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">無紀錄。</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" class="empty-state">無紀錄</td></tr>`;
       return;
     }
 
@@ -1028,7 +1028,7 @@ window.AppConsole = (function () {
       const isScrapTx = tx.txType === 'ADJUST' && tx.subType === 'SCRAP';
       return `
         <tr class="${trCls}">
-          <td><strong>${E.escapeHtml(tx.txDate || '--')}</strong><div class="muted" style="font-size:0.75rem;">${E.escapeHtml(tx.txId)}</div></td>
+          <td title="${E.escapeHtml(tx.txId)}"><strong>${E.escapeHtml(tx.txDate || '--')}</strong></td>
           <td><strong>${isScrapTx ? '🗑️ 報廢' : (typeLabel[tx.txType] || tx.txType)}</strong><div class="muted" style="font-size:0.76rem;">${formatLocationFlow(tx)}</div></td>
           <td><strong>${E.escapeHtml(tx.itemCode)}</strong><div class="muted" style="font-size:0.78rem;">批號：${E.escapeHtml(tx.lotNo || '--')}${tx.scrapReason ? `｜${E.escapeHtml(tx.scrapReason)}` : ''}</div></td>
           <td class="num"><strong>${E.roundQty(Number(tx.goodQty) || 0)}</strong></td>
@@ -1064,7 +1064,7 @@ window.AppConsole = (function () {
     }
 
     const reason = await openReasonModal({
-      title: `${reopenAfter ? '🔁 作廢並重開更正' : '↩️ 作廢沖銷單據'}：${txId}`,
+      title: `${reopenAfter ? '🔁 作廢並重開更正' : '↩️ 作廢沖銷'}：${orig.itemCode}（${orig.txDate || '--'}）`,
       message: `將開沖銷單抵銷 ${orig.itemCode} (${orig.goodQty})。`,
       placeholder: '請輸入原因',
       confirmText: reopenAfter ? '作廢並重開' : '確認作廢'
@@ -1141,7 +1141,7 @@ window.AppConsole = (function () {
 
     try {
       await commitMultiPath(updates);
-      E.showToast(`已完成紅字沖銷（${revId}）`, 'success');
+      E.showToast('已完成紅字沖銷', 'success');
       if (reopenAfter) {
         const nextMode = (orig.txType === 'ADJUST' && orig.subType === 'SCRAP') ? 'SCRAP' : orig.txType;
         CState.replacesTxId = txId;
@@ -1220,7 +1220,7 @@ window.AppConsole = (function () {
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
           <div>
             <h3 style="margin:0;">🧩 BOM 編輯</h3>
-            <div class="muted" style="font-size:0.82rem;">設定各站用料</div>
+            
           </div>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <div style="min-width:230px;"><select id="bom-pick-code" class="input">${pickOpts}</select></div>
@@ -1276,9 +1276,9 @@ window.AppConsole = (function () {
             ${draft.steps.length > 1 ? `<button type="button" class="btn btn-danger btn-sm btn-bom-del-step" data-sidx="${sIdx}">刪除此站</button>` : ''}
           </div>
         </div>
-        <div class="form-row-2">
-          <div><label>站別名稱</label><input type="text" class="input bom-step-name" data-sidx="${sIdx}" value="${E.escapeHtml(st.stepName)}" placeholder="如：組裝、精修、包裝" /></div>
-          <div><label>不良率 (%)</label><input type="number" class="input bom-step-scrap" data-sidx="${sIdx}" min="0" max="90" step="0.1" value="${st.scrapRate}" /></div>
+        <div class="form-row">
+          <label>站別名稱</label>
+          <input type="text" class="input bom-step-name" data-sidx="${sIdx}" value="${E.escapeHtml(st.stepName)}" placeholder="如：組裝、精修、包裝" />
         </div>
         <div class="bom-inps-list">
           ${(st.inputs || []).map((inp, iIdx) => `
@@ -1293,7 +1293,7 @@ window.AppConsole = (function () {
     const previewHtml = draft.steps.map((st, idx) => `
       <div class="preview-tree-item">
         <strong>Step ${idx + 1}：${E.escapeHtml(st.stepName || '未命名')}</strong>
-        ${st.scrapRate > 0 ? `<span class="badge badge-yellow">損耗 ${st.scrapRate}%</span>` : ''}
+
         <div style="margin-top:4px;">
           ${(st.inputs || []).filter(x => x.itemCode).map(x => `<div>└ <code>${E.escapeHtml(x.itemCode)}</code> × <strong>${x.qtyPerUnit}</strong></div>`).join('') || '<span class="muted">（無額外領料）</span>'}
         </div>
@@ -1316,7 +1316,7 @@ window.AppConsole = (function () {
           </div>
           ${stepsHtml}
           <div class="form-row">
-            <label>BOM 備註（選填）</label>
+            <label>BOM 備註</label>
             <input type="text" id="bom-draft-note" class="input" value="${E.escapeHtml(draft.note || '')}" placeholder="如：標準組裝規格" />
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -1345,9 +1345,7 @@ window.AppConsole = (function () {
     box.querySelectorAll('.bom-step-name').forEach(inp => {
       inp.addEventListener('input', () => { draft.steps[Number(inp.dataset.sidx)].stepName = inp.value; });
     });
-    box.querySelectorAll('.bom-step-scrap').forEach(inp => {
-      inp.addEventListener('change', () => { draft.steps[Number(inp.dataset.sidx)].scrapRate = parseNumOrExpr(inp.value, 0); });
-    });
+
     box.querySelectorAll('.bom-inp-qty').forEach(inp => {
       inp.addEventListener('change', () => {
         draft.steps[Number(inp.dataset.sidx)].inputs[Number(inp.dataset.iidx)].qtyPerUnit = parseNumOrExpr(inp.value, 1);
@@ -1395,7 +1393,7 @@ window.AppConsole = (function () {
       const cleanSteps = draft.steps.map((st, idx) => ({
         seq: idx + 1,
         stepName: String(st.stepName || `第 ${idx + 1} 站`).trim(),
-        scrapRate: E.roundQty(Math.max(0, Number(st.scrapRate) || 0)),
+        scrapRate: 0,
         inputs: (st.inputs || [])
           .filter(x => x.itemCode && Number(x.qtyPerUnit) > 0)
           .map(x => ({ itemCode: x.itemCode, qtyPerUnit: E.roundQty(Number(x.qtyPerUnit)) }))
@@ -1463,7 +1461,7 @@ window.AppConsole = (function () {
     wrap.innerHTML = `
       <div class="wms-modal">
         <h3>📋 複製 BOM：${E.escapeHtml(sourceCode)}</h3>
-        <p class="muted" style="margin-bottom:10px;">選擇目標型號後會開啟編輯器，調整完按儲存即可。</p>
+        
         <div class="form-row">
           <label>目標型號</label>
           <select id="copy-bom-target" class="input">${targetOpts}</select>
@@ -1499,6 +1497,12 @@ window.AppConsole = (function () {
     isDecoratingBom = true;
     if (CState.bomObserver) CState.bomObserver.disconnect();
     try {
+      // 移除公開 BOM 卡片上殘留的不良率／損耗顯示
+      viewer.querySelectorAll('.badge, span, small').forEach(el => {
+        if (el.children.length === 0 && /(?:不良率|損耗)\s*\d/i.test(el.textContent || '')) {
+          el.style.display = 'none';
+        }
+      });
       const isAdmin = S.auth.isAuthorized && S.auth.role === 'admin';
       viewer.querySelectorAll('.bom-card-admin-bar').forEach(el => el.remove());
       if (!isAdmin) return;
@@ -1722,7 +1726,7 @@ window.AppConsole = (function () {
     const mount = document.getElementById('console-admin-mount');
     if (!mount) return;
     if (!S.auth.isAuthorized || S.auth.role !== 'admin') {
-      mount.innerHTML = `<div class="empty-state">權限不足。</div>`;
+      mount.innerHTML = `<div class="empty-state">權限不足</div>`;
       return;
     }
 
@@ -1996,11 +2000,11 @@ window.AppConsole = (function () {
         ${h.unreversedVoids.length === 0 ? `<div class="muted">✅ 正常</div>` : `
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>單號 / 日期</th><th>類型 / 庫別</th><th>型號 / 批號</th><th class="num">數量</th><th>一鍵修復</th></tr></thead>
+              <thead><tr><th>日期</th><th>類型 / 庫別</th><th>型號 / 批號</th><th class="num">數量</th><th>一鍵修復</th></tr></thead>
               <tbody>
                 ${h.unreversedVoids.map(tx => `
                   <tr>
-                    <td><code>${E.escapeHtml(tx.txId)}</code><div class="muted">${E.escapeHtml(tx.txDate || '--')}</div></td>
+                    <td title="${E.escapeHtml(tx.txId)}"><strong>${E.escapeHtml(tx.txDate || '--')}</strong></td>
                     <td>${E.escapeHtml(tx.txType)} / ${formatLocationFlow(tx)}</td>
                     <td><strong>${E.escapeHtml(tx.itemCode)}</strong><div class="muted">${E.escapeHtml(tx.lotNo || '--')}</div></td>
                     <td class="num"><strong>${E.roundQty(Number(tx.goodQty) || 0)}</strong></td>
@@ -2077,7 +2081,7 @@ window.AppConsole = (function () {
         ${h.negLots.length === 0 ? `<div class="muted">✅ 正常</div>` : `
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>庫別</th><th>型號</th><th>負數批號</th><th class="num">目前餘量</th><th>可用正批</th><th>一鍵修復</th></tr></thead>
+              <thead><tr><th>庫別</th><th>型號</th><th>負數批號</th><th class="num">數量</th><th>可用正批</th><th>一鍵修復</th></tr></thead>
               <tbody>
                 ${h.negLots.map(n => `
                   <tr>
@@ -2170,7 +2174,7 @@ window.AppConsole = (function () {
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>燈號</th><th>PO 單號 / 接單日</th><th>品項分批明細</th><th>最早出貨日</th><th class="num">已出 / 總數</th><th>操作</th></tr></thead>
+            <thead><tr><th>燈號</th><th>PO 單號 / 接單日</th><th>品項分批明細</th><th>最早出貨日</th><th class="num">已出 / 總數</th><th style="text-align:center;">詳情 / 修改</th></tr></thead>
             <tbody id="admin-sched-tbody"></tbody>
           </table>
         </div>
@@ -2199,7 +2203,7 @@ window.AppConsole = (function () {
     const lightIco = { GREEN: '🟢', YELLOW: '🟡', RED: '🔴', ISSUE: '⚠️', CLOSED: '✅' };
 
     if (groups.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">無排程。</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">無排程</td></tr>`;
       return;
     }
 
@@ -2217,9 +2221,9 @@ window.AppConsole = (function () {
           <td>${linesBrief}</td>
           <td><strong>${E.escapeHtml(g.earliestDue)}</strong></td>
           <td class="num"><strong>${g.totalShipped}</strong> / ${g.totalQty}</td>
-          <td>
-            <button type="button" class="btn btn-outline btn-sm" data-adm-detail="${E.escapeHtml(firstSid)}">🔍 詳情</button>
-            <button type="button" class="btn btn-outline btn-sm" data-adm-edit="${E.escapeHtml(g.orderNo)}">✏️ 修改</button>
+          <td style="text-align:center; white-space:nowrap;">
+            <button type="button" class="btn btn-outline btn-sm btn-icon-sq" data-adm-detail="${E.escapeHtml(firstSid)}" title="查看詳情">🔍</button>
+            <button type="button" class="btn btn-outline btn-sm btn-icon-sq" data-adm-edit="${E.escapeHtml(g.orderNo)}" title="修改訂單">✏️</button>
           </td>
         </tr>`;
     }).join('');
@@ -2242,7 +2246,7 @@ window.AppConsole = (function () {
         <div class="form-row-3" style="margin-top:10px;">
           <div><label>PO 訂單編號</label><input type="text" id="co-po" class="input" placeholder="如：4540168685" required /></div>
           <div><label>接單日期</label><input type="date" id="co-odate" class="input" value="${localTodayStr(0)}" /></div>
-          <div><label>優先權（1最高）</label><input type="number" id="co-pri" class="input" min="1" max="99" value="1" /></div>
+          <div><label>優先權</label><input type="number" id="co-pri" class="input" min="1" max="99" value="1" /></div>
         </div>
         <div class="order-lines-box">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
@@ -2251,7 +2255,7 @@ window.AppConsole = (function () {
           </div>
           <div id="co-lines"></div>
         </div>
-        <div class="form-row"><label>備註（選填）</label><input type="text" id="co-note" class="input" placeholder="選填" /></div>
+        <div class="form-row"><label>備註</label><input type="text" id="co-note" class="input" /></div>
         <div class="wms-modal-actions">
           <button type="button" class="btn btn-outline" id="co-cancel">取消</button>
           <button type="button" class="btn btn-primary" id="co-save">💾 建立排程</button>
@@ -2379,32 +2383,43 @@ window.AppConsole = (function () {
     const deletedSids = new Set();
 
     const appendRow = (sc = null) => {
-      const row = document.createElement('div');
-      row.className = 'order-line-row edit-mode';
-      row.dataset.sid = sc ? sc.schedId : '';
+      const boxRow = document.createElement('div');
+      boxRow.className = 'eo-line-wrap';
+      boxRow.dataset.sid = sc ? sc.schedId : '';
       const curSt = sc ? (sc.status === 'CLOSED' || sc.status === 'AUTO_CLOSED' ? 'CLOSED' : (sc.issueFlag ? 'ISSUE' : 'OPEN')) : 'OPEN';
-      row.innerHTML = `
-        <select class="input eo-item">${itemOpts}</select>
-        <input type="text" class="input eo-line" value="${E.escapeHtml(sc ? (sc.poLine || sc.lineNo || '') : (linesWrap.children.length + 1))}" placeholder="LINE" />
-        <input type="number" class="input eo-qty" min="0.0001" step="0.0001" value="${sc ? (Number(sc.qty) || 0) : 50}" placeholder="本批數" />
-        <input type="number" class="input eo-ship" min="0" step="0.0001" value="${sc ? (Number(sc.shippedQty) || 0) : 0}" placeholder="已出數" />
-        <input type="text" class="input eo-inv" value="${E.escapeHtml(sc ? (sc.invoiceNo || '') : '')}" placeholder="INVOICE" />
-        <input type="date" class="input eo-due" value="${sc && /^\d{4}-\d{2}-\d{2}$/.test(sc.dueDate || '') ? sc.dueDate : ''}" />
-        <select class="input eo-status" data-no-search="1">
-          <option value="OPEN" ${curSt === 'OPEN' ? 'selected' : ''}>待出貨</option>
-          <option value="CLOSED" ${curSt === 'CLOSED' ? 'selected' : ''}>✅ 已出貨</option>
-          <option value="ISSUE" ${curSt === 'ISSUE' ? 'selected' : ''}>⚠️ 異常</option>
-        </select>
-        <button type="button" class="btn btn-danger btn-sm eo-del" title="刪除此分批">✕</button>`;
+      boxRow.innerHTML = `
+        <div class="order-line-row edit-mode">
+          <select class="input eo-item">${itemOpts}</select>
+          <input type="text" class="input eo-line" value="${E.escapeHtml(sc ? (sc.poLine || sc.lineNo || '') : (linesWrap.children.length + 1))}" placeholder="LINE" />
+          <input type="number" class="input eo-qty" min="0.0001" step="0.0001" value="${sc ? (Number(sc.qty) || 0) : 50}" placeholder="本批數" />
+          <input type="number" class="input eo-ship" min="0" step="0.0001" value="${sc ? (Number(sc.shippedQty) || 0) : 0}" placeholder="已出數" />
+          <input type="text" class="input eo-inv" value="${E.escapeHtml(sc ? (sc.invoiceNo || '') : '')}" placeholder="INVOICE" />
+          <input type="date" class="input eo-due" value="${sc && /^\d{4}-\d{2}-\d{2}$/.test(sc.dueDate || '') ? sc.dueDate : ''}" />
+          <select class="input eo-status" data-no-search="1">
+            <option value="OPEN" ${curSt === 'OPEN' ? 'selected' : ''}>待出貨</option>
+            <option value="CLOSED" ${curSt === 'CLOSED' ? 'selected' : ''}>✅ 已出貨</option>
+            <option value="ISSUE" ${curSt === 'ISSUE' ? 'selected' : ''}>⚠️ 異常</option>
+          </select>
+          <button type="button" class="btn btn-danger btn-sm eo-del" title="刪除此分批">✕</button>
+        </div>
+        <div class="eo-issue-row ${curSt === 'ISSUE' ? '' : 'hidden'}" style="margin:-4px 0 8px;">
+          <input type="text" class="input eo-issue-reason" value="${E.escapeHtml(sc ? (sc.issueReason || '') : '')}" placeholder="異常原因" style="border-color:#fca5a5; background:#fef2f2;" />
+        </div>`;
 
-      const sel = row.querySelector('.eo-item');
+      const sel = boxRow.querySelector('.eo-item');
       if (sc && selectHasValue(sel, sc.itemCode)) sel.value = sc.itemCode;
-      row.querySelector('.eo-del').addEventListener('click', () => {
-        if (sc && sc.schedId) deletedSids.add(sc.schedId);
-        row.remove();
+      const stSel = boxRow.querySelector('.eo-status');
+      const issueRow = boxRow.querySelector('.eo-issue-row');
+      stSel.addEventListener('change', () => {
+        issueRow.classList.toggle('hidden', stSel.value !== 'ISSUE');
+        if (stSel.value === 'ISSUE') boxRow.querySelector('.eo-issue-reason').focus();
       });
-      linesWrap.appendChild(row);
-      scanAndEnhanceAllControls(row);
+      boxRow.querySelector('.eo-del').addEventListener('click', () => {
+        if (sc && sc.schedId) deletedSids.add(sc.schedId);
+        boxRow.remove();
+      });
+      linesWrap.appendChild(boxRow);
+      scanAndEnhanceAllControls(boxRow);
     };
 
     lines.forEach(appendRow);
@@ -2439,7 +2454,7 @@ window.AppConsole = (function () {
 
       deletedSids.forEach(sid => { updates[`public_view/schedules/${sid}`] = null; });
 
-      for (const rEl of linesWrap.querySelectorAll('.order-line-row')) {
+      for (const rEl of linesWrap.querySelectorAll('.eo-line-wrap')) {
         const oldSid = rEl.dataset.sid;
         const oldSc = oldSid ? (S.schedules[oldSid] || {}) : null;
         const oldStatusU = String((oldSc && oldSc.status) || 'OPEN').toUpperCase();
@@ -2450,6 +2465,7 @@ window.AppConsole = (function () {
         const inv = rEl.querySelector('.eo-inv').value.trim();
         const due = rEl.querySelector('.eo-due').value || '待排期';
         const st = rEl.querySelector('.eo-status').value;
+        const issueReasonVal = (rEl.querySelector('.eo-issue-reason') || {}).value ? rEl.querySelector('.eo-issue-reason').value.trim() : '';
         if (!code || qty <= 0) continue;
 
         let sid = oldSid;
@@ -2470,7 +2486,7 @@ window.AppConsole = (function () {
           drawingNo: it.drawingNo || (oldSc && oldSc.drawingNo) || '',
           partNo: it.partNo || (oldSc && oldSc.partNo) || '',
           itemCode: code, qty, shippedQty: shipped, dueDate: due, priority: pri,
-          status: st, issueFlag: st === 'ISSUE', note, updatedAt: ts
+          status: st, issueFlag: st === 'ISSUE', issueReason: st === 'ISSUE' ? (issueReasonVal || '異常') : '', issueBy: st === 'ISSUE' ? (oldSc && oldSc.issueBy || S.auth.alias) : '', note, updatedAt: ts
         };
 
         if (st === 'CLOSED') {
@@ -2576,7 +2592,7 @@ window.AppConsole = (function () {
       .sort((a, b) => String(b.dueDate || '0000').localeCompare(String(a.dueDate || '0000')) || (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
 
     if (list.length === 0) {
-      listTbody.innerHTML = `<tr><td colspan="6" class="empty-state">無已出紀錄。</td></tr>`;
+      listTbody.innerHTML = `<tr><td colspan="6" class="empty-state">無紀錄</td></tr>`;
       return;
     }
 
@@ -2654,16 +2670,14 @@ window.AppConsole = (function () {
           <h4 style="margin:0;">${editSc ? `✏️ 修改舊出貨紀錄：${E.escapeHtml(getOrderNo(editSc))} (${E.escapeHtml(editSc.itemCode)})` : '📜 補登歷史舊單'}</h4>
           ${editSc ? `<button type="button" class="btn btn-outline btn-sm" id="ah-cancel-edit">取消修改</button>` : ''}
         </div>
-        <div class="ok-callout" style="margin-bottom:10px;">
-          🛡️ 補登舊單<strong>不扣庫存</strong>，同步不覆蓋。
-        </div>
+
         ${extraRows.length > 0 ? `<div class="yellow-callout">提醒：僅改第 1 批（餘 ${extraRows.length} 批保留），全改請點下方「檢視」。</div>` : ''}
 
         <form id="form-admin-history">
           <div class="form-row-4">
             <div><label>PO 訂單號碼 *</label><input type="text" id="ah-po" class="input" value="${E.escapeHtml(editSc ? getOrderNo(editSc) : '')}" placeholder="如：4540151234" required /></div>
             <div><label>PO LINE</label><input type="text" id="ah-line" class="input" value="${E.escapeHtml(editSc ? (editSc.poLine || '') : '1')}" placeholder="如：1" /></div>
-            <div><label>INVOICE（選填）</label><input type="text" id="ah-inv" class="input" value="${E.escapeHtml(editSc ? (editSc.invoiceNo || '') : '')}" placeholder="如：26-EX-088" /></div>
+            <div><label>INVOICE</label><input type="text" id="ah-inv" class="input" value="${E.escapeHtml(editSc ? (editSc.invoiceNo || '') : '')}" placeholder="如：26-EX-088" /></div>
             <div><label>出貨日期 *</label><input type="date" id="ah-due" class="input" value="${E.escapeHtml(editSc && /^\d{4}-\d{2}-\d{2}$/.test(editSc.dueDate || '') ? editSc.dueDate : localTodayStr(0))}" required /></div>
           </div>
 
@@ -2675,9 +2689,9 @@ window.AppConsole = (function () {
           </div>
 
           <div class="form-row-3">
-            <div><label>接單日期（選填）</label><input type="date" id="ah-odate" class="input" value="${E.escapeHtml(editSc ? (editSc.orderDate || '') : '')}" /></div>
-            <div><label>來源 / 備註（選填）</label><input type="text" id="ah-self-src" class="input" value="${E.escapeHtml(firstRow ? (firstRow.sourceNote || '') : '')}" placeholder="如：現場組裝、廠商外購" /></div>
-            <div><label>訂單備註（選填）</label><input type="text" id="ah-note" class="input" value="${E.escapeHtml(editSc ? (editSc.note || '') : '')}" placeholder="選填" /></div>
+            <div><label>接單日期</label><input type="date" id="ah-odate" class="input" value="${E.escapeHtml(editSc ? (editSc.orderDate || '') : '')}" /></div>
+            <div><label>來源 / 備註</label><input type="text" id="ah-self-src" class="input" value="${E.escapeHtml(firstRow ? (firstRow.sourceNote || '') : '')}" placeholder="如：現場組裝、廠商外購" /></div>
+            <div><label>訂單備註</label><input type="text" id="ah-note" class="input" value="${E.escapeHtml(editSc ? (editSc.note || '') : '')}" /></div>
           </div>
 
           <div class="order-lines-box">
@@ -2691,7 +2705,7 @@ window.AppConsole = (function () {
             <div id="ah-comps-wrap"></div>
           </div>
 
-          <button type="submit" class="btn btn-primary btn-block">${editSc ? '💾 儲存（不扣帳）' : '💾 儲存（不扣帳）'}</button>
+          <button type="submit" class="btn btn-primary btn-block">💾 儲存</button>
         </form>
       </div>
 
@@ -2935,8 +2949,8 @@ window.AppConsole = (function () {
           <div class="form-row-4">
             <div><label>型號代碼</label><input type="text" id="ai-code" class="input" placeholder="如 400-PAD" required autocomplete="off" /></div>
             <div><label>品名規格</label><input type="text" id="ai-name" class="input" placeholder="如 400-PAD" autocomplete="off" /></div>
-            <div><label>料號（選填）</label><input type="text" id="ai-part" class="input" placeholder="如 P-40001" autocomplete="off" /></div>
-            <div><label>圖號（選填）</label><input type="text" id="ai-dwg" class="input" placeholder="如 DWG-400A" autocomplete="off" /></div>
+            <div><label>料號</label><input type="text" id="ai-part" class="input" placeholder="如 P-40001" autocomplete="off" /></div>
+            <div><label>圖號</label><input type="text" id="ai-dwg" class="input" placeholder="如 DWG-400A" autocomplete="off" /></div>
           </div>
           <div id="ai-dup-warn" class="dup-warn-box hidden"></div>
           <div class="form-row-5" style="margin-top:8px;">
@@ -2954,7 +2968,7 @@ window.AppConsole = (function () {
             <div><label>安全庫存</label><input type="number" id="ai-safe" class="input" value="20" /></div>
           </div>
           <div style="display:flex; gap:8px; align-items:flex-end; margin-top:8px; flex-wrap:wrap;">
-            <div style="flex:1 1 240px;"><label>備註</label><input type="text" id="ai-note" class="input" placeholder="選填" /></div>
+            <div style="flex:1 1 240px;"><label>備註</label><input type="text" id="ai-note" class="input" /></div>
             <button type="submit" class="btn btn-primary">＋ 建立型號</button>
           </div>
         </form>
@@ -3114,11 +3128,11 @@ window.AppConsole = (function () {
     }
 
     if (countEl) {
-      countEl.innerHTML = `顯示 <strong>${filtered.length}</strong> / 共 ${allItems.length} 項主檔${kw ? `（關鍵字：「${E.escapeHtml(kw)}」）` : ''}`;
+      countEl.innerHTML = `共 <strong>${filtered.length}</strong> / ${allItems.length} 項`;
     }
 
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">查無料號。</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-state">查無料號</td></tr>`;
       return;
     }
 
@@ -3344,7 +3358,7 @@ window.AppConsole = (function () {
           <table class="data-table">
             <thead><tr><th>Email</th><th>名稱</th><th>角色</th><th>狀態</th><th>操作</th></tr></thead>
             <tbody>
-              ${list.length === 0 ? `<tr><td colspan="5" class="empty-state">無名單。</td></tr>` : list.map(u => `
+              ${list.length === 0 ? `<tr><td colspan="5" class="empty-state">無名單</td></tr>` : list.map(u => `
                 <tr>
                   <td><strong>${E.escapeHtml(u.email || u.key.replace(/,/g, '.'))}</strong></td>
                   <td>${E.escapeHtml(u.alias || '--')}</td>
@@ -3416,7 +3430,7 @@ window.AppConsole = (function () {
           <table class="data-table">
             <thead><tr><th>時間</th><th>動作</th><th>關聯單號</th><th>操作者</th><th>說明 / 原因</th></tr></thead>
             <tbody>
-              ${logs.length === 0 ? `<tr><td colspan="5" class="empty-state">無履歷。</td></tr>` : logs.map(l => `
+              ${logs.length === 0 ? `<tr><td colspan="5" class="empty-state">無履歷</td></tr>` : logs.map(l => `
                 <tr>
                   <td style="white-space:nowrap;">${fmtTs(l.serverTime)}</td>
                   <td><span class="badge badge-blue">${E.escapeHtml(l.action || '--')}</span></td>
@@ -3619,20 +3633,20 @@ window.AppConsole = (function () {
 
   function activateCalendarTabExplicitly() {
     CState.readinessSubView = 'CALENDAR';
-    switchTabSafe('readiness', { skipHistory: true });
+    switchTabSafe('readiness', { skipClearRel: true });
     CState.dirtyTabs.delete('readiness');
     renderUnifiedReadinessPanel();
     scrollActiveNavIntoView('readiness');
-    updateBackButtonUi();
+    updateTraceBackBtn();
   }
 
   function onTabChanged(tabName) {
     applyNavReorgUi();
     if (tabName === 'calendar') { activateCalendarTabExplicitly(); return; }
-    if (tabName === 'sim') { switchTabSafe('readiness', { skipHistory: true }); return; }
+    if (/^(sim|simulation|simulator)$/i.test(String(tabName || ''))) { switchTabSafe('readiness', { skipClearRel: true }); return; }
     CState.dirtyTabs.delete(tabName);
     scrollActiveNavIntoView(tabName);
-    updateBackButtonUi();
+    updateTraceBackBtn();
     if (tabName === 'inventory') initSmartInventorySearch();
     else if (tabName === 'readiness') renderUnifiedReadinessPanel();
     else if (tabName === 'trace') setTimeout(() => enhanceTracePanelWithOrderHistory(true), 50);
@@ -3659,7 +3673,7 @@ window.AppConsole = (function () {
     if (active === 'inventory') {
       enhanceAndFilterInventoryTable();
     } else if (active === 'readiness') {
-      renderUnifiedReadinessPanel(CState.readinessUseScrapRate ? null : allocMap);
+      renderUnifiedReadinessPanel(allocMap);
     } else if (active === 'calendar') {
       renderCalendarPanel();
     } else if (active === 'trace') {
@@ -3708,12 +3722,8 @@ window.AppConsole = (function () {
     document.addEventListener('click', e => {
       const btn = e.target.closest('.nav-tab[data-tab], .mnav-btn[data-tab]');
       if (!btn || CState.isGoingBack) return;
-      const targetTab = btn.dataset.tab;
-      if (targetTab === 'sim') { e.preventDefault(); e.stopPropagation(); return; }
-      const curTab = (S.ui && S.ui.activeTab) || 'inventory';
-      if (targetTab && targetTab !== curTab) {
-        pushNavHistory({ tab: curTab, readinessSubView: CState.readinessSubView });
-      }
+      if (isSimTabEl(btn)) { e.preventDefault(); e.stopPropagation(); btn.remove(); return; }
+      clearRelHistory();
     }, true);
 
     document.addEventListener('click', e => {
@@ -3730,7 +3740,7 @@ window.AppConsole = (function () {
     setInterval(renderSyncHealthBadges, 300000);
 
     applyNavReorgUi();
-    updateBackButtonUi();
+    updateTraceBackBtn();
     onDataUpdated();
     updateAuthUi();
   }
