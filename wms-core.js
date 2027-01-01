@@ -1268,6 +1268,7 @@ window._WmsInternal = (function () {
   function resolveAllCalcInputs(root = document) {
     if (!root || !root.querySelectorAll) return true;
     for (const inp of root.querySelectorAll('input[data-wms-calc="1"]')) {
+      if (inp.disabled || inp.readOnly || inp.closest('.hidden')) continue;
       if (!resolveMathInput(inp)) { inp.reportValidity(); return false; }
     }
     hideCalcTip();
@@ -1929,10 +1930,46 @@ window._WmsInternal = (function () {
     }).join('');
   }
 
+  function getBomSteps(bom) {
+    if (!bom || !bom.steps) return [];
+    const arr = Array.isArray(bom.steps) ? bom.steps : Object.values(bom.steps);
+    return arr.filter(Boolean);
+  }
+
+  function getStepInputs(st) {
+    if (!st || !st.inputs) return [];
+    const arr = Array.isArray(st.inputs) ? st.inputs : Object.values(st.inputs);
+    return arr.filter(Boolean);
+  }
+
+  function stripUndefinedDeep(val) {
+    if (val === undefined) return null;
+    if (val === null || typeof val !== 'object') return val;
+    if (Array.isArray(val)) return val.map(v => stripUndefinedDeep(v));
+    const out = {};
+    Object.entries(val).forEach(([k, v]) => {
+      if (v !== undefined) out[k] = stripUndefinedDeep(v);
+    });
+    return out;
+  }
+
   async function commitMultiPath(updates) {
     if (!updates || Object.keys(updates).length === 0) return;
+    const cleanUpdates = {};
+    Object.entries(updates).forEach(([rawPath, val]) => {
+      const path = String(rawPath || '').replace(/^\/+|\/+$/g, '');
+      if (!path || path.includes('//')) {
+        throw new Error(`無效資料路徑：${rawPath}`);
+      }
+      const badSeg = path.split('/').find(seg => /[.#$\[\]]/.test(seg));
+      if (badSeg) {
+        throw new Error(`路徑含非法字元「${badSeg}」（不可含 . # $ [ ]）`);
+      }
+      cleanUpdates[path] = (val === null) ? null : stripUndefinedDeep(val);
+    });
+
     if (S.isDemoMode) {
-      Object.entries(updates).forEach(([path, val]) => {
+      Object.entries(cleanUpdates).forEach(([path, val]) => {
         const parts = path.split('/').filter(Boolean);
         if (parts[0] === 'public_view') {
           const branch = parts[1];
@@ -1966,7 +2003,12 @@ window._WmsInternal = (function () {
 
     ensureFirebaseRefs();
     if (!S.db) throw new Error('資料庫未連線');
-    await S.db.ref('/').update(updates);
+    try {
+      await S.db.ref('/').update(cleanUpdates);
+    } catch (err) {
+      console.error('[WMS commitMultiPath failed]', err, Object.keys(cleanUpdates));
+      throw err;
+    }
   }
 
   function stripAdminText(raw) {
@@ -2051,12 +2093,12 @@ window._WmsInternal = (function () {
     const seqNum = Number(seq);
     if (!Number.isFinite(seqNum)) return '';
     const code = String(itemCode || '').trim();
-    if (code && S.boms && S.boms[code] && Array.isArray(S.boms[code].steps)) {
-      const steps = S.boms[code].steps;
-      const hit = steps.find(st => Number(st.seq) === seqNum);
+    const bomSteps = code && S.boms && S.boms[code] ? getBomSteps(S.boms[code]) : [];
+    if (bomSteps.length > 0) {
+      const hit = bomSteps.find(st => Number(st.seq) === seqNum);
       if (hit && (hit.stepName || hit.name)) return String(hit.stepName || hit.name).trim();
-      if (seqNum >= 1 && seqNum <= steps.length && (steps[seqNum - 1].stepName || steps[seqNum - 1].name)) {
-        return String(steps[seqNum - 1].stepName || steps[seqNum - 1].name).trim();
+      if (seqNum >= 1 && seqNum <= bomSteps.length && (bomSteps[seqNum - 1].stepName || bomSteps[seqNum - 1].name)) {
+        return String(bomSteps[seqNum - 1].stepName || bomSteps[seqNum - 1].name).trim();
       }
     }
     const allTxs = Object.values(S.transactions || {});
@@ -2605,7 +2647,8 @@ window._WmsInternal = (function () {
     const allocateRecursive = (itemCode, needQty, isRoot, depth, rowsOut, visiting) => {
       if (!itemCode || needQty <= 0.0001 || depth > 8 || visiting.has(itemCode)) return { stockUsed: 0, produced: 0 };
       const bom = S.boms && S.boms[itemCode];
-      const hasBom = Boolean(bom && Array.isArray(bom.steps) && bom.steps.length > 0);
+      const bomSteps = getBomSteps(bom);
+      const hasBom = bomSteps.length > 0;
 
       if (!hasBom) {
         const res = consumeFromVirtualPool(pool, itemCode, needQty, isRoot ? 'FG_STOCK' : 'RAW', rowsOut, true);
@@ -2617,9 +2660,9 @@ window._WmsInternal = (function () {
       if (toProduce > 0.0001) {
         const nextVisit = new Set(visiting);
         nextVisit.add(itemCode);
-        const steps = bom.steps.slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
+        const steps = bomSteps.slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
         steps.forEach(st => {
-          (st.inputs || []).forEach(inp => {
+          getStepInputs(st).forEach(inp => {
             const u = Number(inp.qtyPerUnit) || 0;
             if (inp.itemCode && u > 0) {
               allocateRecursive(inp.itemCode, E.roundQty(toProduce * u), false, depth + 1, rowsOut, nextVisit);
@@ -2984,7 +3027,7 @@ window._WmsInternal = (function () {
     getAvailableLotsForItem, getScheduleDeliveredToWhQty, getOutboundQtyForSched,
     getSmartLotOptions, confirmNegativeLotGuard, autoAllocateFifoFromList,
     emailToKey, genId, serverNow, ensureFirebaseRefs, formatLocationFlow, formatOrderTag,
-    openReasonModal, buildItemOptionsHtml, commitMultiPath, switchTabSafe,
+    openReasonModal, buildItemOptionsHtml, getBomSteps, getStepInputs, commitMultiPath, switchTabSafe,
     stripAdminText, nextPreInvLot, resolveLotDisplayInvoice, resolveStepName,
     openColFilterPopover, closeColFilterPopover, decorateFilterableHeaders,
     applyNavReorgUi, isSimTabEl, hasRelJump, peekRelJump, pushRelJump, popRelJump, clearRelHistory, updateTraceBackBtn, execRelBack,

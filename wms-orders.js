@@ -25,7 +25,7 @@
     getOrderNo, selectHasValue, isWhExcelSyncedLot,
     getAvailableLotsForItem, getScheduleDeliveredToWhQty, getOutboundQtyForSched,
     getSmartLotOptions, genId, serverNow, openReasonModal,
-    buildItemOptionsHtml, commitMultiPath, switchTabSafe, scrollActiveNavIntoView,
+    buildItemOptionsHtml, getBomSteps, getStepInputs, commitMultiPath, switchTabSafe, scrollActiveNavIntoView,
     stripAdminText, resolveLotDisplayInvoice, resolveStepName,
     decorateFilterableHeaders, applyNavReorgUi, hasRelJump, peekRelJump, pushRelJump, popRelJump, updateTraceBackBtn, execRelBack,
     getInboundLotsFifoForMaterial, computeGlobalOrderMaterialAllocations,
@@ -511,7 +511,7 @@
                       <td><strong>${E.escapeHtml(getOrderNo(sc))}${sc.poLine ? '#' + E.escapeHtml(sc.poLine) : ''}</strong>${sc.invoiceNo ? `<div class="muted">${E.escapeHtml(sc.invoiceNo)}</div>` : ''}</td>
                       <td>${E.escapeHtml(sc.dueDate || '--')}</td>
                       <td>${formatCountdownBadge(sc.dueDate, false, info.light === 'ISSUE')}</td>
-                      <td><strong>${E.escapeHtml(sc.itemCode)}</strong>${formatItemSpecHtml(S.items[sc.itemCode])}</td>
+                      <td><strong>${E.escapeHtml(sc.itemCode)}</strong>${formatItemSpecHtml(S.items && S.items[sc.itemCode])}</td>
                       <td class="num"><strong>${qty}</strong> <span class="muted">(欠${rem})</span></td>
                       <td>${lightIco[info.light] || ''} ${E.escapeHtml(info.label)}</td>
                       <td style="text-align:center;"><button type="button" class="btn btn-outline btn-sm btn-icon-sq" data-cal-sched="${E.escapeHtml(sc.schedId)}" title="查看詳情">🔍</button></td>
@@ -981,12 +981,12 @@
     }
 
     const bom = S.boms && S.boms[code];
-    if (bom && Array.isArray(bom.steps) && bom.steps.length > 0) {
+    const bomSteps = getBomSteps(bom);
+    if (bomSteps.length > 0) {
       const bomMap = {};
       const rowQty = E.roundQty(Number(row.qty) || 0);
-      bom.steps.forEach(st => {
-        const inps = Array.isArray(st.inputs) ? st.inputs : Object.values(st.inputs || {});
-        inps.forEach(inp => {
+      bomSteps.forEach(st => {
+        getStepInputs(st).forEach(inp => {
           if (!inp || !inp.itemCode || Number(inp.qtyPerUnit) <= 0) return;
           bomMap[inp.itemCode] = E.roundQty((bomMap[inp.itemCode] || 0) + E.roundQty(rowQty * Number(inp.qtyPerUnit)));
         });
@@ -1152,10 +1152,12 @@
     const sc = S.schedules && S.schedules[schedId];
     if (!sc) return E.showToast('查無訂單', 'error');
 
-    const baseRows = computeOrderMaterialFifo(sc).map(r => ({
-      ...r,
-      components: Array.isArray(r.components) ? r.components.map(c => ({ ...c })) : undefined
-    }));
+    const baseRows = computeOrderMaterialFifo(sc).map(r => {
+      const copy = { ...r };
+      if (Array.isArray(r.components)) copy.components = r.components.map(c => ({ ...c }));
+      else delete copy.components;
+      return copy;
+    });
     const targetRow = baseRows[rowIdx];
     if (!targetRow) return E.showToast('查無明細', 'error');
 
@@ -1278,13 +1280,14 @@
     wrap.querySelector('#btn-rc-add').addEventListener('click', () => appendCompRow(null));
     wrap.querySelector('#btn-rc-from-bom').addEventListener('click', () => {
       const bom = S.boms && S.boms[targetRow.itemCode];
-      if (!bom || !Array.isArray(bom.steps) || !bom.steps.length) {
+      const bomSteps = getBomSteps(bom);
+      if (!bomSteps.length) {
         return E.showToast(`${targetRow.itemCode} 還沒建 BOM`, 'error');
       }
       const qBase = E.roundQty(parseNumOrExpr(selfQtyInp.value, targetRow.qty || 1));
       const map = {};
-      bom.steps.forEach(st => {
-        (st.inputs || []).forEach(inp => {
+      bomSteps.forEach(st => {
+        getStepInputs(st).forEach(inp => {
           if (inp.itemCode && Number(inp.qtyPerUnit) > 0) {
             map[inp.itemCode] = E.roundQty((map[inp.itemCode] || 0) + E.roundQty(qBase * Number(inp.qtyPerUnit)));
           }
@@ -1493,10 +1496,12 @@
       return E.showToast('查無零組件', 'error');
     }
 
-    const baseRows = srcMb.map(r => ({
-      ...r,
-      components: Array.isArray(r.components) ? r.components.map(c => ({ ...c })) : undefined
-    }));
+    const baseRows = srcMb.map(r => {
+      const copy = { ...r };
+      if (Array.isArray(r.components)) copy.components = r.components.map(c => ({ ...c }));
+      else delete copy.components;
+      return copy;
+    });
     const targetRow = baseRows[rowIdx];
     const comps = Array.isArray(targetRow.components) ? targetRow.components : [];
     const pendingIdx = [];
@@ -2768,15 +2773,16 @@
       const mode = modeSel.value, loc = locSel.value, ts = serverNow(), updates = {};
       let itemsTouched = false;
 
+      const itemsMap = S.items || {};
       if (isAdmin) {
         validRows.forEach(r => {
           const c = r._resolvedCode;
-          if (!S.items[c] && !updates[`public_view/items/${c}`]) {
+          if (!itemsMap[c] && !updates[`public_view/items/${c}`]) {
             updates[`public_view/items/${c}`] = { code: c, name: r.model || c, type: 'FG', unit: '顆', drawingNo: r.drawingNo, partNo: r.partNo, whInitialQty: 0, initialQty: 0, safetyStock: 20, note: 'Excel導入建檔', archived: false, updatedAt: ts };
             itemsTouched = true;
-          } else if (S.items[c]) {
-            if (r.drawingNo && !S.items[c].drawingNo) { updates[`public_view/items/${c}/drawingNo`] = r.drawingNo; itemsTouched = true; }
-            if (r.partNo && !S.items[c].partNo) { updates[`public_view/items/${c}/partNo`] = r.partNo; itemsTouched = true; }
+          } else if (itemsMap[c]) {
+            if (r.drawingNo && !itemsMap[c].drawingNo) { updates[`public_view/items/${c}/drawingNo`] = r.drawingNo; itemsTouched = true; }
+            if (r.partNo && !itemsMap[c].partNo) { updates[`public_view/items/${c}/partNo`] = r.partNo; itemsTouched = true; }
           }
         });
       }
@@ -2803,8 +2809,8 @@
             ...(existing || {}),
             schedId: sid, orderNo: r.poNumber || poKey, poNumber: r.poNumber || poKey, poLine: r.poLine || String(idx + 1),
             lineNo: Number(r.poLine) || (idx + 1), orderDate: r.orderDate, poQty: r.poQty, invoiceNo: r.invoiceNo,
-            drawingNo: r.drawingNo || (S.items[r._resolvedCode] && S.items[r._resolvedCode].drawingNo) || '',
-            partNo: r.partNo || (S.items[r._resolvedCode] && S.items[r._resolvedCode].partNo) || '',
+            drawingNo: r.drawingNo || (itemsMap[r._resolvedCode] && itemsMap[r._resolvedCode].drawingNo) || '',
+            partNo: r.partNo || (itemsMap[r._resolvedCode] && itemsMap[r._resolvedCode].partNo) || '',
             itemCode: r._resolvedCode, qty: r.qty, shippedQty: prevShip, dueDate: r.shipDate,
             priority: existing ? (Number(existing.priority) || 1) : 1,
             status: (existing && existing.issueFlag) ? 'ISSUE' : (prevShip >= r.qty ? 'CLOSED' : 'OPEN'),

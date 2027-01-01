@@ -28,7 +28,7 @@ window.AppConsole = (function () {
     getAvailableLotsForItem, getOutboundQtyForSched,
     getSmartLotOptions, confirmNegativeLotGuard, autoAllocateFifoFromList,
     emailToKey, genId, serverNow, ensureFirebaseRefs, formatLocationFlow, formatOrderTag,
-    openReasonModal, buildItemOptionsHtml, commitMultiPath, switchTabSafe,
+    openReasonModal, buildItemOptionsHtml, getBomSteps, getStepInputs, commitMultiPath, switchTabSafe,
     stripAdminText, nextPreInvLot, applyNavReorgUi, isSimTabEl, clearRelHistory, updateTraceBackBtn,
     scrollActiveNavIntoView, bindNavScrollAutoCenter, renderSyncHealthBadges,
     computeGlobalOrderMaterialAllocations, getOrderMaterialPack,
@@ -332,7 +332,7 @@ window.AppConsole = (function () {
 
   function renderFieldWorklog(card, draft = null) {
     const bomItems = Object.keys(S.boms || {})
-      .filter(code => S.boms[code] && Array.isArray(S.boms[code].steps) && S.boms[code].steps.length > 0)
+      .filter(code => getBomSteps(S.boms[code]).length > 0)
       .sort();
 
     if (bomItems.length === 0) {
@@ -362,7 +362,7 @@ window.AppConsole = (function () {
           <div>
             <label>型號</label>
             <select id="fw-item" class="input" required>
-              ${bomItems.map(c => `<option value="${E.escapeHtml(c)}" ${c === initTarget ? 'selected' : ''}>${E.escapeHtml(c)}${S.items[c] && S.items[c].name && S.items[c].name !== c ? ' — ' + E.escapeHtml(S.items[c].name) : ''}</option>`).join('')}
+              ${bomItems.map(c => `<option value="${E.escapeHtml(c)}" ${c === initTarget ? 'selected' : ''}>${E.escapeHtml(c)}${S.items && S.items[c] && S.items[c].name && S.items[c].name !== c ? ' — ' + E.escapeHtml(S.items[c].name) : ''}</option>`).join('')}
             </select>
           </div>
         </div>
@@ -411,7 +411,7 @@ window.AppConsole = (function () {
     const reworkInp = card.querySelector('#fw-rework');
     const matArea = card.querySelector('#fw-mat-alloc-area');
 
-    const getSteps = () => ((S.boms[itemSel.value] && S.boms[itemSel.value].steps) || []).slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
+    const getSteps = () => getBomSteps(S.boms && S.boms[itemSel.value]).slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
 
     const appendSplitLotRow = (rowsBox, matCode, initLotVal = '', initQtyVal = 0) => {
       const rowEl = document.createElement('div');
@@ -435,7 +435,7 @@ window.AppConsole = (function () {
       const st = steps[stepIdx];
       if (!st) { matArea.innerHTML = ''; return; }
       const totalRun = E.roundQty(parseNumOrExpr(goodInp.value, 0) + parseNumOrExpr(scrapInp.value, 0) + parseNumOrExpr(reworkInp.value, 0));
-      const inputs = st.inputs || [];
+      const inputs = getStepInputs(st);
       if (inputs.length === 0) {
         matArea.innerHTML = `<div class="info-callout">本站免領料。</div>`;
         return;
@@ -1187,18 +1187,19 @@ window.AppConsole = (function () {
   /* ==================== 3. 製程 BOM 積木編輯器與卡片管理列（安全防迴圈） ==================== */
   function createEmptyBomDraft(itemCode = '') {
     const existing = itemCode && S.boms && S.boms[itemCode];
-    if (existing && Array.isArray(existing.steps) && existing.steps.length > 0) {
+    const exSteps = getBomSteps(existing);
+    if (exSteps.length > 0) {
       return {
         itemCode,
         note: existing.note || '',
-        steps: existing.steps
+        steps: exSteps
           .slice()
           .sort((a, b) => (a.seq || 0) - (b.seq || 0))
           .map((st, idx) => ({
             seq: idx + 1,
             stepName: st.stepName || st.name || `第 ${idx + 1} 站`,
             scrapRate: Number(st.scrapRate) || 0,
-            inputs: (st.inputs || []).map(inp => ({
+            inputs: getStepInputs(st).map(inp => ({
               itemCode: inp.itemCode || '',
               qtyPerUnit: Number(inp.qtyPerUnit) || 1
             }))
@@ -1225,7 +1226,7 @@ window.AppConsole = (function () {
 
     const allCodes = Object.keys(S.items || {}).filter(c => S.items[c] && !S.items[c].archived).sort();
     const pickOpts = allCodes.map(c => {
-      const hasBom = Boolean(S.boms && S.boms[c] && S.boms[c].steps && S.boms[c].steps.length);
+      const hasBom = getBomSteps(S.boms && S.boms[c]).length > 0;
       const it = S.items[c];
       const namePart = (it.name && it.name !== c) ? ` — ${it.name}` : '';
       return `<option value="${E.escapeHtml(c)}" ${c === CState.selectedBomPickCode ? 'selected' : ''}>${E.escapeHtml(c + namePart)} (${hasBom ? '已建BOM' : '尚未建檔'})</option>`;
@@ -1469,7 +1470,7 @@ window.AppConsole = (function () {
       .filter(it => it && !it.archived && it.code !== sourceCode)
       .sort((a, b) => String(a.code).localeCompare(String(b.code)))
       .map(it => {
-        const has = Boolean(S.boms && S.boms[it.code] && S.boms[it.code].steps && S.boms[it.code].steps.length);
+        const has = getBomSteps(S.boms && S.boms[it.code]).length > 0;
         return `<option value="${E.escapeHtml(it.code)}">${E.escapeHtml(it.code)}${has ? '（已有BOM，套用後可覆蓋）' : ''}</option>`;
       }).join('');
     const wrap = document.createElement('div');
@@ -1944,7 +1945,7 @@ window.AppConsole = (function () {
         })
       }));
       if (bk === wrongCode) {
-        if (!S.boms[targetCode]) updates[`public_view/boms/${targetCode}`] = { ...bom, itemCode: targetCode, steps: nextSteps, updatedAt: ts };
+        if (!S.boms || !S.boms[targetCode]) updates[`public_view/boms/${targetCode}`] = { ...bom, itemCode: targetCode, steps: nextSteps, updatedAt: ts };
         updates[`public_view/boms/${wrongCode}`] = null;
       } else if (changed) {
         updates[`public_view/boms/${bk}/steps`] = nextSteps;
@@ -2817,13 +2818,14 @@ window.AppConsole = (function () {
     box.querySelector('#btn-ah-from-bom').addEventListener('click', () => {
       const code = itemSel.value;
       const bom = S.boms && S.boms[code];
-      if (!bom || !Array.isArray(bom.steps) || !bom.steps.length) {
+      const bomSteps = getBomSteps(bom);
+      if (!bomSteps.length) {
         return E.showToast(`${code} 無 BOM，請手動新增`, 'error');
       }
       const qBase = E.roundQty(parseNumOrExpr(qtyInp.value, 1));
       const map = {};
-      bom.steps.forEach(st => {
-        (st.inputs || []).forEach(inp => {
+      bomSteps.forEach(st => {
+        getStepInputs(st).forEach(inp => {
           if (inp.itemCode && Number(inp.qtyPerUnit) > 0) {
             map[inp.itemCode] = E.roundQty((map[inp.itemCode] || 0) + E.roundQty(qBase * Number(inp.qtyPerUnit)));
           }
@@ -3015,19 +3017,26 @@ window.AppConsole = (function () {
   }
 
   function openBatchSemiRawModal(parentBox) {
-    const semiItems = Object.values(S.items || {})
-      .filter(it => it && !it.archived && it.type === 'SEMI')
-      .sort((a, b) => String(a.code).localeCompare(String(b.code)));
+    const semiEntries = Object.entries(S.items || {})
+      .filter(([, it]) => it && !it.archived && it.type === 'SEMI')
+      .map(([itemKey, it]) => ({
+        itemKey,
+        safeKey: sanitizeFirebaseKey(itemKey || it.code),
+        it
+      }))
+      .filter(x => Boolean(x.safeKey))
+      .sort((a, b) => String(a.safeKey).localeCompare(String(b.safeKey)));
 
-    if (semiItems.length === 0) {
+    if (semiEntries.length === 0) {
       return E.showToast('目前沒有半成品料號', 'info');
     }
 
-    const planRows = semiItems.map(it => {
-      const rawCode = buildSemiRawCode(it.code);
+    const planRows = semiEntries.map(({ itemKey, safeKey, it }) => {
+      const rawCode = buildSemiRawCode(safeKey);
       const rawExists = Boolean(S.items && S.items[rawCode]);
-      const bomExists = Boolean(S.boms && S.boms[it.code] && Array.isArray(S.boms[it.code].steps) && S.boms[it.code].steps.length > 0);
-      return { it, rawCode, rawExists, bomExists, actionable: !rawExists || !bomExists };
+      const bomObj = S.boms && (S.boms[itemKey] || S.boms[safeKey]);
+      const bomExists = getBomSteps(bomObj).length > 0;
+      return { itemKey, safeKey, it, rawCode, rawExists, bomExists, actionable: !rawExists || !bomExists };
     });
 
     const wrap = document.createElement('div');
@@ -3134,7 +3143,9 @@ window.AppConsole = (function () {
     wrap.querySelector('#bsr-cancel').addEventListener('click', close);
     wrap.addEventListener('click', e => { if (e.target === wrap) close(); });
 
+    let isSubmitting = false;
     commitBtn.addEventListener('click', async () => {
+      if (isSubmitting) return;
       if (!resolveAllCalcInputs(wrap)) return;
       const stepName = (wrap.querySelector('#bsr-default-step').value || '').trim() || '加工';
       const ts = serverNow();
@@ -3146,9 +3157,10 @@ window.AppConsole = (function () {
         const chk = tr.querySelector('.bsr-row-chk');
         if (!chk || !chk.checked) return;
         const info = planRows[Number(tr.dataset.bsrIdx)];
-        const semiCode = info.it.code;
+        if (!info) return;
+        const semiKey = info.safeKey;
         const rawCode = sanitizeFirebaseKey((tr.querySelector('.bsr-raw-code') || {}).value);
-        if (!rawCode || rawCode === semiCode) return;
+        if (!semiKey || !rawCode || rawCode === semiKey) return;
 
         if ((!S.items || !S.items[rawCode]) && !createdRaws.has(rawCode)) {
           updates[`public_view/items/${rawCode}`] = buildSemiRawRecord(info.it, rawCode, ts);
@@ -3159,7 +3171,7 @@ window.AppConsole = (function () {
         const bomChk = tr.querySelector('.bsr-bom-chk');
         if (!info.bomExists && bomChk && bomChk.checked) {
           const q = E.roundQty(parseNumOrExpr((tr.querySelector('.bsr-qty') || {}).value, 1));
-          updates[`public_view/boms/${semiCode}`] = buildSemiDefaultBomRecord(semiCode, rawCode, q > 0 ? q : 1, stepName, ts);
+          updates[`public_view/boms/${semiKey}`] = buildSemiDefaultBomRecord(semiKey, rawCode, q > 0 ? q : 1, stepName, ts);
           bomAdded++;
         }
       });
@@ -3173,8 +3185,8 @@ window.AppConsole = (function () {
         logId,
         action: 'BATCH_SEMI_RAW_GEN',
         refTxId: `SEMI-${rawAdded}R-${bomAdded}B`,
-        operatorEmail: S.auth.email,
-        operatorAlias: S.auth.alias,
+        operatorEmail: (S.auth && S.auth.email) || '',
+        operatorAlias: (S.auth && S.auth.alias) || '',
         customerOrTarget: '',
         reason: `批次由半成品生成鑄胚原料 ${rawAdded} 筆、BOM ${bomAdded} 筆`,
         serverTime: ts
@@ -3184,12 +3196,19 @@ window.AppConsole = (function () {
       updates['private_console/sync_flags/itemsDirty'] = true;
       updates['private_console/sync_flags/mirrorDirty'] = true;
 
+      isSubmitting = true;
+      commitBtn.disabled = true;
+      const origTxt = commitBtn.textContent;
+      commitBtn.textContent = '⏳ 生成中...';
       try {
         await commitMultiPath(updates);
         close();
         E.showToast(`已生成：原料 ${rawAdded} 筆、BOM ${bomAdded} 筆`, 'success');
         if (parentBox) renderAdminItems(parentBox);
       } catch (err) {
+        isSubmitting = false;
+        commitBtn.disabled = false;
+        commitBtn.textContent = origTxt;
         E.showToast('生成失敗：' + err.message, 'error');
       }
     });
@@ -3396,12 +3415,17 @@ window.AppConsole = (function () {
       updates[`private_console/audit_logs/${logId}`] = audit;
       updates[`private_console/sync_queue/${qId}`] = audit;
 
+      const submitBtn = box.querySelector('#form-admin-new-item button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
       try {
         await commitMultiPath(updates);
         CState.adminItemFormOpen = false;
         E.showToast(`已建立：${code}${extraNotes.length ? `（含 ${extraNotes.join('、')}）` : ''}`, 'success');
         renderAdminItems(box);
-      } catch (err) { E.showToast('建立失敗：' + err.message, 'error'); }
+      } catch (err) {
+        if (submitBtn) submitBtn.disabled = false;
+        E.showToast('建立失敗：' + err.message, 'error');
+      }
     });
 
     const batchSemiBtn = box.querySelector('#btn-ai-batch-semi-raw');
@@ -3583,7 +3607,7 @@ window.AppConsole = (function () {
     if (!newRaw) return;
     const newCode = sanitizeFirebaseKey(newRaw);
     if (!newCode || newCode === oldCode) return;
-    if (S.items[newCode]) return E.showToast(`「${newCode}」已存在，請至帳務健檢合併`, 'error');
+    if (S.items && S.items[newCode]) return E.showToast(`「${newCode}」已存在，請至帳務健檢合併`, 'error');
 
     const ts = serverNow(), updates = {};
     updates[`public_view/items/${newCode}`] = { ...it, code: newCode, updatedAt: ts };
