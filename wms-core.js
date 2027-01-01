@@ -1021,6 +1021,18 @@ window._WmsInternal = (function () {
       .wms-trace-src-comp-row {
         font-size: 0.84rem; color: #334155; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
       }
+      .wms-trace-comp-lot-btn {
+        border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8;
+        border-radius: 6px; padding: 1px 7px; font-size: 0.78rem; font-weight: 700;
+        font-family: ui-monospace, monospace; cursor: pointer;
+        transition: all 0.12s ease;
+      }
+      .wms-trace-comp-lot-btn:hover {
+        background: #2563eb; color: #fff; border-color: #2563eb;
+      }
+      .wms-inv-name-td {
+        color: #334155; font-size: 0.84rem; max-width: 260px; word-break: break-word;
+      }
       .wms-trace-branch {
         background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #16a34a;
         border-radius: 9px; padding: 9px 12px;
@@ -2221,7 +2233,7 @@ window._WmsInternal = (function () {
     const panel = document.getElementById('panel-trace');
     const existing = document.getElementById('btn-trace-rel-back');
     const top = peekRelJump();
-    const shouldShow = Boolean(panel && top && top.type === 'ORDER_MODAL');
+    const shouldShow = Boolean(panel && top && (top.type === 'ORDER_MODAL' || top.type === 'TRACE_LOT'));
     if (!shouldShow) {
       if (existing) existing.remove();
       return;
@@ -2272,7 +2284,7 @@ window._WmsInternal = (function () {
         }, 45);
         return;
       }
-      if (entry.type === 'TRACE') {
+      if (entry.type === 'TRACE' || entry.type === 'TRACE_LOT') {
         switchTabSafe('trace', { skipClearRel: true });
         const inp = document.getElementById('trace-lot-input');
         const runBtn = document.getElementById('btn-run-trace');
@@ -2652,7 +2664,7 @@ window._WmsInternal = (function () {
 
   function cleanupInventoryTableLayout() {
     const panel = document.getElementById('panel-inventory');
-    if (!panel) return { wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7, colDefs: [] };
+    if (!panel) return { modelColIdx: 0, nameColIdx: 1, wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7, colDefs: [] };
 
     // 隱藏「有 WIP」篩選按鈕與舊版全域搜尋框
     panel.querySelectorAll('.chip, button').forEach(btn => {
@@ -2664,9 +2676,24 @@ window._WmsInternal = (function () {
     });
 
     const table = panel.querySelector('table');
-    if (!table) return { wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7, colDefs: [] };
+    if (!table) return { modelColIdx: 0, nameColIdx: 1, wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7, colDefs: [] };
 
-    let wipColIdx = -1, totalColIdx = -1, statusColIdx = -1, visibleCols = 0;
+    // V12: 將原本第 1 欄「型號 / 品名」拆分為獨立「型號」與「品名」兩欄
+    const headRow = table.querySelector('thead tr');
+    if (headRow && !headRow.querySelector('th[data-wms-col="name"]')) {
+      const th0 = headRow.querySelector('th');
+      if (th0) {
+        th0.dataset.wmsCol = 'model';
+        th0.dataset.baseTitle = '型號';
+        const nameTh = document.createElement('th');
+        nameTh.dataset.wmsCol = 'name';
+        nameTh.dataset.baseTitle = '品名';
+        nameTh.textContent = '品名';
+        headRow.insertBefore(nameTh, th0.nextSibling);
+      }
+    }
+
+    let modelColIdx = 0, nameColIdx = 1, wipColIdx = -1, totalColIdx = -1, statusColIdx = -1, visibleCols = 0;
     const colDefs = [];
     const ths = Array.from(table.querySelectorAll('thead th'));
     ths.forEach((th, idx) => {
@@ -2674,22 +2701,36 @@ window._WmsInternal = (function () {
       if (/WIP/i.test(rawTxt)) {
         wipColIdx = idx;
         th.style.display = 'none';
+        if (CState.invColFilters) delete CState.invColFilters[String(idx)];
+      } else if (/狀態|燈號/.test(rawTxt)) {
+        // V12: 刪除（隱藏）狀態燈號欄
+        statusColIdx = idx;
+        th.style.display = 'none';
+        if (CState.invColFilters) delete CState.invColFilters[String(idx)];
       } else {
         visibleCols++;
         let cleanTitle = rawTxt;
-        if (rawTxt.includes('全廠')) {
+        if (th.dataset.wmsCol === 'model') {
+          modelColIdx = idx;
+          cleanTitle = '型號';
+        } else if (th.dataset.wmsCol === 'name') {
+          nameColIdx = idx;
+          cleanTitle = '品名';
+        } else if (rawTxt.includes('庫房帳')) {
+          cleanTitle = rawTxt.replace('庫房帳', '庫房');
+        } else if (rawTxt.includes('現場帳')) {
+          cleanTitle = rawTxt.replace('現場帳', '現場');
+        } else if (rawTxt.includes('全廠')) {
           totalColIdx = idx;
           if (rawTxt.includes('安全')) cleanTitle = '📊 全廠';
-          th.dataset.baseTitle = cleanTitle;
-        } else if (rawTxt.includes('狀態')) {
-          statusColIdx = idx;
         }
+        th.dataset.baseTitle = cleanTitle;
         if (!/操作/.test(cleanTitle)) {
           colDefs.push({ idx, key: String(idx), label: cleanTitle });
         }
       }
     });
-    return { wipColIdx, totalColIdx, statusColIdx, visibleCols: visibleCols || 7, colDefs };
+    return { modelColIdx, nameColIdx, wipColIdx, totalColIdx, statusColIdx, visibleCols: visibleCols || 7, colDefs };
   }
 
   function renderInvFilterSummaryBar() {
@@ -2734,6 +2775,19 @@ window._WmsInternal = (function () {
     }
   }
 
+  function matchModelColumn(code, it, query) {
+    const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (tokens.length === 0) return true;
+    const rawCode = String(code || '').toLowerCase();
+    const fuzzyCode = normalizeFuzzy(code);
+    const rawDwg = String((it && it.drawingNo) || '').toLowerCase();
+    const rawPart = String((it && it.partNo) || '').toLowerCase();
+    return tokens.every(t => {
+      const ft = normalizeFuzzy(t);
+      return rawCode.includes(t) || (ft && fuzzyCode.includes(ft)) || rawDwg.includes(t) || rawPart.includes(t);
+    });
+  }
+
   function enhanceAndFilterInventoryTable() {
     const tbody = document.getElementById('inv-tbody');
     if (!tbody || isMutatingInvTable) return;
@@ -2741,7 +2795,7 @@ window._WmsInternal = (function () {
     if (CState.invObserver) CState.invObserver.disconnect();
     try {
       if (!CState.invColFilters) CState.invColFilters = {};
-      const { wipColIdx, totalColIdx, statusColIdx, visibleCols, colDefs } = cleanupInventoryTableLayout();
+      const { modelColIdx, nameColIdx, wipColIdx, totalColIdx, statusColIdx, visibleCols, colDefs } = cleanupInventoryTableLayout();
       const panel = document.getElementById('panel-inventory');
       const table = panel ? panel.querySelector('table') : null;
       if (table) {
@@ -2759,14 +2813,36 @@ window._WmsInternal = (function () {
       for (let i = 0; i < rows.length; i++) {
         const tr = rows[i];
         const td0 = tr.querySelector('td');
-        if (!td0 || td0.classList.contains('empty-state') || td0.colSpan > 1) continue;
-
-        const tds = tr.children;
-        if (wipColIdx >= 0 && tds[wipColIdx]) tds[wipColIdx].style.display = 'none';
+        if (!td0 || td0.classList.contains('empty-state') || td0.colSpan > 1) {
+          if (td0 && td0.colSpan > 1) td0.colSpan = visibleCols;
+          continue;
+        }
 
         const strongEl = td0.querySelector('strong');
         const code = tr.dataset.code || (strongEl ? strongEl.textContent.trim() : '');
+        if (code) tr.dataset.code = code;
         const it = code ? (S.items && S.items[code]) : null;
+
+        // V12: 拆分「型號」與「品名」兩欄（若此列尚未拆分）
+        if (!tr.querySelector('td.wms-inv-name-td')) {
+          let fallbackName = '';
+          const mutedEl = td0.querySelector('.muted, small, div:not(.spec-sub)');
+          if (mutedEl) fallbackName = (mutedEl.textContent || '').trim();
+          const nameText = (it && it.name) ? String(it.name).trim() : fallbackName;
+
+          td0.innerHTML = `<strong>${E.escapeHtml(code)}</strong>${it && (it.drawingNo || it.partNo) ? formatItemSpecHtml(it) : ''}`;
+
+          const nameTd = document.createElement('td');
+          nameTd.className = 'wms-inv-name-td';
+          nameTd.textContent = nameText || '--';
+          tr.insertBefore(nameTd, td0.nextSibling);
+        } else if (it && (it.drawingNo || it.partNo) && !td0.querySelector('.spec-sub')) {
+          td0.insertAdjacentHTML('beforeend', formatItemSpecHtml(it));
+        }
+
+        const tds = tr.children;
+        if (wipColIdx >= 0 && tds[wipColIdx]) tds[wipColIdx].style.display = 'none';
+        if (statusColIdx >= 0 && tds[statusColIdx]) tds[statusColIdx].style.display = 'none';
 
         if (totalColIdx >= 0 && tds[totalColIdx]) {
           const wh = E.roundQty((S.computed.whStock && S.computed.whStock[code]) || 0);
@@ -2775,14 +2851,6 @@ window._WmsInternal = (function () {
           if (tds[totalColIdx].textContent.includes('/')) {
             tds[totalColIdx].innerHTML = `<strong>${tot}</strong>`;
           }
-          if (statusColIdx >= 0 && tds[statusColIdx] && tds[statusColIdx].textContent.includes('低安全量')) {
-            if (tot > 0) tds[statusColIdx].innerHTML = `<span class="badge badge-green">🟢 正常</span>`;
-            else if (tot === 0) tds[statusColIdx].innerHTML = `<span class="badge badge-raw">⚪ 零庫存</span>`;
-          }
-        }
-
-        if (it && (it.drawingNo || it.partNo) && !td0.querySelector('.spec-sub')) {
-          td0.insertAdjacentHTML('beforeend', formatItemSpecHtml(it));
         }
 
         let matched = true;
@@ -2790,20 +2858,24 @@ window._WmsInternal = (function () {
           const [colKey, kwRaw] = activeFilters[fi];
           const cIdx = Number(colKey);
           const cell = tds[cIdx];
-          let hay = cell ? (cell.textContent || '') : '';
-          if (cIdx === 0 && it) {
-            hay = [code, it.name || '', it.drawingNo || '', it.partNo || '', it.note || '', hay].join(' ');
-          }
-          if (!matchMultiKeywords(hay, kwRaw)) {
-            matched = false;
-            break;
+          if (cIdx === modelColIdx) {
+            if (!matchModelColumn(code, it, kwRaw)) { matched = false; break; }
+          } else if (cIdx === nameColIdx) {
+            const nameHay = [cell ? (cell.textContent || '') : '', (it && it.name) || '', (it && it.note) || ''].join(' ');
+            if (!matchMultiKeywords(nameHay, kwRaw)) { matched = false; break; }
+          } else {
+            const hay = cell ? (cell.textContent || '') : '';
+            if (!matchMultiKeywords(hay, kwRaw)) { matched = false; break; }
           }
         }
 
         tr.style.display = matched ? '' : 'none';
         if (matched) visibleCount++;
-        const modelKw = CState.invColFilters['0'] || '';
-        const rank = matched ? (modelKw ? scorePrimaryMatch(code, modelKw) : 0) : 99;
+        const modelKw = CState.invColFilters[String(modelColIdx)] || '';
+        const nameKw = CState.invColFilters[String(nameColIdx)] || '';
+        const rank = matched
+          ? (modelKw ? scorePrimaryMatch(code, modelKw) : (nameKw ? scorePrimaryMatch((it && it.name) || '', nameKw) : 0))
+          : 99;
         dataEntries.push({ tr, code, rank });
       }
 

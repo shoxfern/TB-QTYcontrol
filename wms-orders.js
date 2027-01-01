@@ -1806,7 +1806,10 @@
           ${wk.comps.map(c => {
             const inInfo = findInboundInfoForLot(c.itemCode, c.lotNo);
             const inDateTag = (inInfo && inInfo.inDate && inInfo.inDate !== '--') ? `<span class="muted">(${E.escapeHtml(inInfo.inDate)})</span>` : '';
-            return `<div class="wms-trace-src-comp-row"><span>└ <strong>${E.escapeHtml(c.itemCode)}</strong></span><span>× ${c.qty}</span>${inDateTag}</div>`;
+            const lotBadgeHtml = !isInvalidTraceLot(c.lotNo)
+              ? `<button type="button" class="wms-trace-comp-lot-btn" data-tr-jump-lot="${E.escapeHtml(c.lotNo)}" title="點擊追溯此進貨批號">批號 ${E.escapeHtml(c.lotNo)}</button>`
+              : `<span class="wms-trace-lot-pill">無批號</span>`;
+            return `<div class="wms-trace-src-comp-row"><span>└ <strong>${E.escapeHtml(c.itemCode)}</strong></span>${lotBadgeHtml}<span>× ${c.qty}</span>${inDateTag}</div>`;
           }).join('')}
         </div>` : '';
 
@@ -2031,6 +2034,17 @@
           openOrderDetailModal(btn.dataset.trOpenSc);
         });
       });
+      outEl.querySelectorAll('[data-tr-jump-lot]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const nextLot = btn.dataset.trJumpLot;
+          if (!nextLot || nextLot === inpEl.value.trim()) return;
+          pushRelJump({ type: 'TRACE_LOT', lotKw: inpEl.value.trim() });
+          inpEl.value = nextLot;
+          const runBtn = document.getElementById('btn-run-trace');
+          if (runBtn) runBtn.click();
+          else enhanceTracePanelWithOrderHistory(true);
+        });
+      });
     } finally {
       isMutatingTrace = false;
       if (CState.traceObserver && outEl) CState.traceObserver.observe(outEl, { childList: true });
@@ -2225,7 +2239,7 @@
           <div class="mat-trace-box">
             <div class="mat-trace-head">
               <div><strong>🧾 用料批號</strong>${sc.manualOverride ? ` <span class="badge badge-blue">🔒 已鎖定</span>` : ''}</div>
-              ${S.auth.isAuthorized ? `<button type="button" class="btn btn-outline btn-sm" data-od-mat="${E.escapeHtml(sc.schedId)}">✏️ 改批號</button>` : ''}
+              ${S.auth.isAuthorized ? `<button type="button" class="btn btn-outline btn-sm" data-od-mat="${E.escapeHtml(sc.schedId)}">✏️ 修改</button>` : ''}
             </div>
             ${explainTxt ? `<div class="mat-trace-sub">${explainTxt}</div>` : ''}
             <table class="mat-trace-table">
