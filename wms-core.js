@@ -57,7 +57,9 @@ window._WmsInternal = (function () {
     readinessFilter: 'ALL',   // ALL | GREEN | RED
     relHistory: [],           // 關聯跳轉堆疊：[{ type: 'ORDER_MODAL'|'TRACE', ... }]
     isGoingBack: false,
-    reminderCollapsed: false,
+    reminderCollapsed: true,
+    adminItemFormOpen: false,
+    adminHistFormOpen: false,
     lastMasterSig: '',
     listenersAttached: false,
     publicWatcherAttached: false,
@@ -76,6 +78,7 @@ window._WmsInternal = (function () {
     whExcelLots: new Set(),           // "itemCode||lotNo"
     txByItemLot: new Map(),           // "itemCode||lotLow" -> tx[]
     worklogsByItemLot: new Map(),     // "itemCode||lotLow" -> worklog tx[]
+    consumedByItemLot: new Map(),     // "itemCode||lotLow" -> {tx, qty}[]
     outboundBySched: new Map(),       // schedId -> outbound tx[]
     outboundQtyBySched: new Map(),    // schedId -> number
     outboundNoSchedByInvItem: new Map(), // "invLow||itemCode" -> outbound tx[]
@@ -123,6 +126,7 @@ window._WmsInternal = (function () {
     Idx.whExcelLots.clear();
     Idx.txByItemLot.clear();
     Idx.worklogsByItemLot.clear();
+    Idx.consumedByItemLot.clear();
     Idx.outboundBySched.clear();
     Idx.outboundQtyBySched.clear();
     Idx.outboundNoSchedByInvItem.clear();
@@ -178,6 +182,20 @@ window._WmsInternal = (function () {
         let hArr = histTemp.get(code);
         if (!hArr) { hArr = []; histTemp.set(code, hArr); }
         hArr.push({ lotNo: lot, ts: Number(tx.createdAt) || 0 });
+      }
+
+      if (tx.txType === 'WORKLOG') {
+        const cLots = Array.isArray(tx.consumedLots) ? tx.consumedLots : Object.values(tx.consumedLots || {});
+        for (let ci = 0; ci < cLots.length; ci++) {
+          const cl = cLots[ci];
+          if (!cl || !cl.itemCode || !cl.lotNo) continue;
+          const cq = E.roundQty(Number(cl.qty) || 0);
+          if (cq <= 0.0001) continue;
+          const ck = `${String(cl.itemCode).trim()}||${String(cl.lotNo).trim().toLowerCase()}`;
+          let cArr = Idx.consumedByItemLot.get(ck);
+          if (!cArr) { cArr = []; Idx.consumedByItemLot.set(ck, cArr); }
+          cArr.push({ tx, qty: cq });
+        }
       }
 
       if (tx.txType === 'OUTBOUND') {
@@ -924,6 +942,173 @@ window._WmsInternal = (function () {
         background: #2563eb; color: #fff; border-color: #2563eb; transform: translateY(-1px);
       }
 
+      /* V10: 批號追溯全新乾淨外框排版（依型號分框） */
+      .wms-trace-root {
+        display: flex; flex-direction: column; gap: 18px;
+      }
+      .wms-trace-item-card {
+        background: #fff;
+        border: 2px solid #cbd5e1;
+        border-radius: 14px;
+        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+        overflow: hidden;
+      }
+      .wms-trace-item-head {
+        display: flex; justify-content: space-between; align-items: center;
+        gap: 12px; flex-wrap: wrap;
+        padding: 13px 18px;
+        background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+        border-bottom: 1.5px solid #cbd5e1;
+      }
+      .wms-trace-item-model {
+        font-size: 1.38rem; font-weight: 800; color: #0f172a;
+        letter-spacing: 0.01em; line-height: 1.2;
+      }
+      .wms-trace-stock-group {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      }
+      .wms-trace-stock-pill {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 5px 12px; border-radius: 9px;
+        background: #fff; border: 1px solid #cbd5e1;
+        font-size: 0.92rem; font-weight: 700; color: #334155;
+        font-variant-numeric: tabular-nums;
+      }
+      .wms-trace-stock-pill.has-qty {
+        background: #eff6ff; border-color: #93c5fd; color: #1e3a8a;
+      }
+      .wms-trace-stock-pill strong {
+        font-size: 1.02rem; font-weight: 800;
+      }
+      .wms-trace-cols {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      @media (max-width: 760px) {
+        .wms-trace-cols { grid-template-columns: 1fr; }
+      }
+      body.mode-mobile .wms-trace-cols { grid-template-columns: 1fr; }
+      .wms-trace-col {
+        padding: 14px 18px; min-width: 0;
+      }
+      .wms-trace-col.col-src {
+        border-right: 1.5px solid #e2e8f0;
+      }
+      @media (max-width: 760px) {
+        .wms-trace-col.col-src { border-right: none; border-bottom: 1.5px solid #e2e8f0; }
+      }
+      body.mode-mobile .wms-trace-col.col-src { border-right: none; border-bottom: 1.5px solid #e2e8f0; }
+      .wms-trace-col-head {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        margin-bottom: 10px; font-size: 0.94rem; font-weight: 800; color: #1e293b;
+      }
+      .wms-trace-ship-total {
+        display: inline-flex; align-items: center; gap: 4px;
+        background: #dbeafe; border: 1px solid #93c5fd; color: #1d4ed8;
+        border-radius: 999px; padding: 2px 10px; font-size: 0.82rem; font-weight: 800;
+      }
+      .wms-trace-src-list, .wms-trace-dst-list {
+        display: flex; flex-direction: column; gap: 8px;
+      }
+      .wms-trace-src-row {
+        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #2563eb;
+        border-radius: 9px; padding: 9px 12px; font-size: 0.9rem; color: #1e293b;
+      }
+      .wms-trace-src-comps {
+        margin-top: 6px; padding-left: 12px; border-left: 2px solid #cbd5e1;
+        display: flex; flex-direction: column; gap: 5px;
+      }
+      .wms-trace-src-comp-row {
+        font-size: 0.84rem; color: #334155; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      }
+      .wms-trace-branch {
+        background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #16a34a;
+        border-radius: 9px; padding: 9px 12px;
+        display: flex; flex-direction: column; gap: 6px;
+      }
+      .wms-trace-branch-tag {
+        font-size: 0.78rem; font-weight: 700; color: #15803d; line-height: 1.2;
+      }
+      .wms-trace-child-head {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        font-size: 0.94rem; color: #0f172a;
+      }
+      .wms-trace-child-head strong { font-size: 0.98rem; }
+      .wms-trace-lot-pill {
+        display: inline-flex; align-items: center;
+        background: #fff; border: 1px solid #cbd5e1; color: #334155;
+        border-radius: 6px; padding: 1px 7px; font-size: 0.78rem; font-weight: 700;
+        font-family: ui-monospace, monospace;
+      }
+      .wms-trace-ship-row {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        background: #ecfdf5; border: 1px solid #bbf7d0; border-radius: 7px;
+        padding: 6px 10px; font-size: 0.86rem; color: #166534; font-weight: 600;
+      }
+      .wms-trace-ship-row strong { color: #14532d; font-weight: 800; }
+      .wms-trace-ship-inv-btn {
+        border: 1px solid #93c5fd; background: #dbeafe; color: #1d4ed8;
+        border-radius: 6px; padding: 1px 8px; font-size: 0.78rem; font-weight: 800;
+        cursor: pointer; transition: all 0.12s;
+      }
+      .wms-trace-ship-inv-btn:hover { background: #2563eb; color: #fff; border-color: #2563eb; }
+      .wms-trace-scrap-row {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        background: #fef2f2; border: 1px solid #fecaca; border-radius: 7px;
+        padding: 6px 10px; font-size: 0.84rem; color: #991b1b; font-weight: 600;
+      }
+      .wms-trace-nested {
+        margin-top: 4px; padding-left: 12px; border-left: 2px solid #cbd5e1;
+        display: flex; flex-direction: column; gap: 6px;
+      }
+      .wms-trace-empty {
+        color: #64748b; font-size: 0.88rem; padding: 8px 4px;
+      }
+      .wms-trace-order-card {
+        background: #fff; border: 2px solid #cbd5e1 !important;
+        border-radius: 14px !important; box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+        padding: 0 !important; overflow: hidden;
+      }
+      .wms-trace-order-head {
+        padding: 12px 18px;
+        background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+        font-size: 0.96rem; font-weight: 800; color: #0f172a;
+        cursor: pointer; list-style: none;
+        display: flex; justify-content: space-between; align-items: center;
+        user-select: none;
+      }
+      .wms-trace-order-head::-webkit-details-marker { display: none; }
+      .wms-trace-order-head::after {
+        content: '▸'; font-size: 0.95rem; color: #64748b; transition: transform 0.16s ease;
+      }
+      details.wms-trace-order-card[open] > .wms-trace-order-head {
+        border-bottom: 1.5px solid #cbd5e1;
+      }
+      details.wms-trace-order-card[open] > .wms-trace-order-head::after {
+        transform: rotate(90deg); color: #2563eb;
+      }
+      .wms-trace-order-body {
+        padding: 12px 16px;
+      }
+      .wms-trace-sep { color: #94a3b8; }
+
+      /* V11: 現場登錄低頻欄位收合區 */
+      .wms-more-fields {
+        border: 1px dashed #cbd5e1; border-radius: 10px;
+        background: #f8fafc; padding: 8px 12px; margin: 10px 0 12px;
+      }
+      .wms-more-fields > summary {
+        cursor: pointer; list-style: none; user-select: none;
+        font-size: 0.84rem; font-weight: 700; color: #475569;
+        display: flex; align-items: center; gap: 6px;
+      }
+      .wms-more-fields > summary::-webkit-details-marker { display: none; }
+      .wms-more-fields > summary::before {
+        content: '▸'; font-size: 0.85rem; color: #64748b; transition: transform 0.15s ease;
+      }
+      .wms-more-fields[open] > summary::before { transform: rotate(90deg); color: #2563eb; }
+      .wms-more-fields[open] > summary { margin-bottom: 10px; color: #1e3a8a; }
+
       /* V7: 批號追溯隱藏不需要的標題與列 */
       .wms-trace-hidden { display: none !important; }
     `;
@@ -1333,7 +1518,7 @@ window._WmsInternal = (function () {
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'input wms-combo-input';
-    input.placeholder = '🔍 搜尋型號/圖號/料號';
+    input.placeholder = '🔍 搜尋...';
     input.autocomplete = 'off';
     if (wasRequired) input.required = true;
 
@@ -1473,7 +1658,7 @@ window._WmsInternal = (function () {
 
   function formatCountdownBadge(ymd, isClosed = false, isIssue = false) {
     if (isIssue) return `<span class="badge badge-red">⚠️ 異常</span>`;
-    if (isClosed) return `<span class="badge badge-raw">✅ 已出貨</span>`;
+    if (isClosed) return `<span class="badge badge-blue">✅ 已出貨</span>`;
     const diff = diffDaysFromToday(ymd);
     if (diff === null) return `<span class="badge badge-raw">待排期</span>`;
     if (diff < 0) return `<span class="badge badge-red">🚨 逾期 ${Math.abs(diff)} 天</span>`;
