@@ -2971,6 +2971,230 @@ window.AppConsole = (function () {
   }
 
   /* ---------- 4.4 主控台：料號主檔 ---------- */
+  const SEMI_RAW_SUFFIX = '-鑄胚';
+
+  function buildSemiRawCode(semiCode) {
+    const clean = sanitizeFirebaseKey(semiCode);
+    if (!clean) return '';
+    return clean.endsWith(SEMI_RAW_SUFFIX) ? clean : `${clean}${SEMI_RAW_SUFFIX}`;
+  }
+
+  function buildSemiRawRecord(semiRec, rawCode, ts) {
+    const semiName = semiRec && semiRec.name && semiRec.name !== semiRec.code ? String(semiRec.name).trim() : '';
+    const rawName = semiName
+      ? (semiName.endsWith(SEMI_RAW_SUFFIX) ? semiName : `${semiName}${SEMI_RAW_SUFFIX}`)
+      : rawCode;
+    return {
+      code: rawCode,
+      name: rawName,
+      type: 'RAW',
+      unit: (semiRec && semiRec.unit) || '顆',
+      partNo: '',
+      drawingNo: '',
+      whInitialQty: 0,
+      initialQty: 0,
+      safetyStock: E.roundQty(Number(semiRec && semiRec.safetyStock) || 20),
+      note: `由半成品 ${semiRec ? semiRec.code : ''} 自動建立`,
+      archived: false,
+      updatedAt: ts
+    };
+  }
+
+  function buildSemiDefaultBomRecord(semiCode, rawCode, qtyPerUnit, stepName, ts) {
+    return {
+      itemCode: semiCode,
+      note: '自動建立',
+      steps: [{
+        seq: 1,
+        stepName: String(stepName || '加工').trim() || '加工',
+        scrapRate: 0,
+        inputs: [{ itemCode: rawCode, qtyPerUnit: E.roundQty(Number(qtyPerUnit) || 1) }]
+      }],
+      updatedAt: ts
+    };
+  }
+
+  function openBatchSemiRawModal(parentBox) {
+    const semiItems = Object.values(S.items || {})
+      .filter(it => it && !it.archived && it.type === 'SEMI')
+      .sort((a, b) => String(a.code).localeCompare(String(b.code)));
+
+    if (semiItems.length === 0) {
+      return E.showToast('目前沒有半成品料號', 'info');
+    }
+
+    const planRows = semiItems.map(it => {
+      const rawCode = buildSemiRawCode(it.code);
+      const rawExists = Boolean(S.items && S.items[rawCode]);
+      const bomExists = Boolean(S.boms && S.boms[it.code] && Array.isArray(S.boms[it.code].steps) && S.boms[it.code].steps.length > 0);
+      return { it, rawCode, rawExists, bomExists, actionable: !rawExists || !bomExists };
+    });
+
+    const wrap = document.createElement('div');
+    wrap.className = 'wms-modal-backdrop';
+    wrap.innerHTML = `
+      <div class="wms-modal wide">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <h3 style="margin:0;">⚡ 半成品生成鑄胚原料與 BOM（共 ${planRows.length} 項半成品）</h3>
+          <button type="button" class="btn btn-outline btn-sm" id="bsr-close-x">✕</button>
+        </div>
+
+        <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:10px; padding:8px 12px; background:#f8fafc; border:1px solid var(--border); border-radius:10px; font-size:0.84rem;">
+          <label style="display:inline-flex; align-items:center; gap:6px; margin:0; cursor:pointer; font-weight:700;">
+            <input type="checkbox" id="bsr-check-all" checked />
+            全選待處理
+          </label>
+          <div style="display:inline-flex; align-items:center; gap:6px;">
+            <span class="muted">預設站名</span>
+            <input type="text" id="bsr-default-step" class="input" value="加工" style="width:100px; padding:4px 8px; font-size:0.84rem;" />
+          </div>
+          <div id="bsr-summary" class="muted" style="margin-left:auto; font-weight:700;"></div>
+        </div>
+
+        <div class="table-wrap" style="max-height:54vh; overflow-y:auto;">
+          <table class="data-table" style="font-size:0.84rem;">
+            <thead>
+              <tr>
+                <th style="width:36px; text-align:center;">選</th>
+                <th>半成品</th>
+                <th>鑄胚原料型號</th>
+                <th style="width:82px;">用量</th>
+                <th>BOM</th>
+              </tr>
+            </thead>
+            <tbody id="bsr-tbody">
+              ${planRows.map((r, idx) => `
+                <tr data-bsr-idx="${idx}" style="${r.actionable ? '' : 'opacity:0.55;'}">
+                  <td style="text-align:center;">
+                    <input type="checkbox" class="bsr-row-chk" ${r.actionable ? 'checked' : 'disabled'} />
+                  </td>
+                  <td>
+                    <strong>${E.escapeHtml(r.it.code)}</strong>
+                    ${r.it.name && r.it.name !== r.it.code ? `<div class="muted" style="font-size:0.75rem;">${E.escapeHtml(r.it.name)}</div>` : ''}
+                  </td>
+                  <td>
+                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                      <input type="text" class="input bsr-raw-code" value="${E.escapeHtml(r.rawCode)}" ${r.rawExists ? 'readonly style="background:#f1f5f9; width:190px; padding:4px 8px;"' : 'style="width:190px; padding:4px 8px;"'} />
+                      ${r.rawExists ? `<span class="badge badge-raw">已存在</span>` : `<span class="badge badge-green">將新增</span>`}
+                    </div>
+                  </td>
+                  <td>
+                    <input type="number" class="input bsr-qty" min="0.0001" step="0.0001" value="1" ${r.bomExists ? 'disabled' : ''} style="width:70px; padding:4px 6px;" />
+                  </td>
+                  <td>
+                    ${r.bomExists
+                      ? `<span class="badge badge-raw">已有 BOM</span>`
+                      : `<label style="display:inline-flex; align-items:center; gap:5px; margin:0; cursor:pointer; font-weight:700; color:#1d4ed8;"><input type="checkbox" class="bsr-bom-chk" checked />建 BOM</label>`}
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="wms-modal-actions">
+          <button type="button" class="btn btn-outline" id="bsr-cancel">取消</button>
+          <button type="button" class="btn btn-primary" id="bsr-commit">⚡ 確認生成</button>
+        </div>
+      </div>`;
+
+    document.body.appendChild(wrap);
+    scanAndEnhanceAllControls(wrap);
+
+    const summaryEl = wrap.querySelector('#bsr-summary');
+    const commitBtn = wrap.querySelector('#bsr-commit');
+    const checkAllInp = wrap.querySelector('#bsr-check-all');
+
+    const updateSummary = () => {
+      let rawCnt = 0, bomCnt = 0;
+      wrap.querySelectorAll('#bsr-tbody tr').forEach(tr => {
+        const chk = tr.querySelector('.bsr-row-chk');
+        if (!chk || !chk.checked) return;
+        const idx = Number(tr.dataset.bsrIdx);
+        const info = planRows[idx];
+        const rawVal = sanitizeFirebaseKey((tr.querySelector('.bsr-raw-code') || {}).value);
+        if (rawVal && (!S.items || !S.items[rawVal])) rawCnt++;
+        const bomChk = tr.querySelector('.bsr-bom-chk');
+        if (!info.bomExists && bomChk && bomChk.checked) bomCnt++;
+      });
+      summaryEl.textContent = `將新增：原料 ${rawCnt} 筆、BOM ${bomCnt} 筆`;
+      commitBtn.disabled = (rawCnt === 0 && bomCnt === 0);
+    };
+
+    updateSummary();
+    wrap.querySelector('#bsr-tbody').addEventListener('change', updateSummary);
+    wrap.querySelector('#bsr-tbody').addEventListener('input', updateSummary);
+
+    checkAllInp.addEventListener('change', () => {
+      wrap.querySelectorAll('.bsr-row-chk:not(:disabled)').forEach(chk => { chk.checked = checkAllInp.checked; });
+      updateSummary();
+    });
+
+    const close = () => wrap.remove();
+    wrap.querySelector('#bsr-close-x').addEventListener('click', close);
+    wrap.querySelector('#bsr-cancel').addEventListener('click', close);
+    wrap.addEventListener('click', e => { if (e.target === wrap) close(); });
+
+    commitBtn.addEventListener('click', async () => {
+      if (!resolveAllCalcInputs(wrap)) return;
+      const stepName = (wrap.querySelector('#bsr-default-step').value || '').trim() || '加工';
+      const ts = serverNow();
+      const updates = {};
+      const createdRaws = new Set();
+      let rawAdded = 0, bomAdded = 0;
+
+      wrap.querySelectorAll('#bsr-tbody tr').forEach(tr => {
+        const chk = tr.querySelector('.bsr-row-chk');
+        if (!chk || !chk.checked) return;
+        const info = planRows[Number(tr.dataset.bsrIdx)];
+        const semiCode = info.it.code;
+        const rawCode = sanitizeFirebaseKey((tr.querySelector('.bsr-raw-code') || {}).value);
+        if (!rawCode || rawCode === semiCode) return;
+
+        if ((!S.items || !S.items[rawCode]) && !createdRaws.has(rawCode)) {
+          updates[`public_view/items/${rawCode}`] = buildSemiRawRecord(info.it, rawCode, ts);
+          createdRaws.add(rawCode);
+          rawAdded++;
+        }
+
+        const bomChk = tr.querySelector('.bsr-bom-chk');
+        if (!info.bomExists && bomChk && bomChk.checked) {
+          const q = E.roundQty(parseNumOrExpr((tr.querySelector('.bsr-qty') || {}).value, 1));
+          updates[`public_view/boms/${semiCode}`] = buildSemiDefaultBomRecord(semiCode, rawCode, q > 0 ? q : 1, stepName, ts);
+          bomAdded++;
+        }
+      });
+
+      if (rawAdded === 0 && bomAdded === 0) {
+        return E.showToast('沒有需要建立的項目', 'info');
+      }
+
+      const logId = genId('LOGBR'), qId = genId('QBR');
+      const audit = {
+        logId,
+        action: 'BATCH_SEMI_RAW_GEN',
+        refTxId: `SEMI-${rawAdded}R-${bomAdded}B`,
+        operatorEmail: S.auth.email,
+        operatorAlias: S.auth.alias,
+        customerOrTarget: '',
+        reason: `批次由半成品生成鑄胚原料 ${rawAdded} 筆、BOM ${bomAdded} 筆`,
+        serverTime: ts
+      };
+      updates[`private_console/audit_logs/${logId}`] = audit;
+      updates[`private_console/sync_queue/${qId}`] = audit;
+      updates['private_console/sync_flags/itemsDirty'] = true;
+      updates['private_console/sync_flags/mirrorDirty'] = true;
+
+      try {
+        await commitMultiPath(updates);
+        close();
+        E.showToast(`已生成：原料 ${rawAdded} 筆、BOM ${bomAdded} 筆`, 'success');
+        if (parentBox) renderAdminItems(parentBox);
+      } catch (err) {
+        E.showToast('生成失敗：' + err.message, 'error');
+      }
+    });
+  }
+
   function renderAdminItems(box) {
     const showItemForm = Boolean(CState.adminItemFormOpen);
     box.innerHTML = `
@@ -3001,6 +3225,20 @@ window.AppConsole = (function () {
             <div><label>🏭 現場期初</label><input type="number" id="ai-fl-init" class="input" value="0" /></div>
             <div><label>安全量</label><input type="number" id="ai-safe" class="input" value="20" /></div>
           </div>
+          <div id="ai-semi-auto-wrap" class="info-callout hidden" style="margin:8px 0 0;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+              <label style="display:inline-flex; align-items:center; gap:7px; margin:0; cursor:pointer; font-weight:700; color:#1e3a8a;">
+                <input type="checkbox" id="ai-auto-raw" checked />
+                同步建立原料主檔與 BOM（<code id="ai-auto-raw-preview">型號-鑄胚</code>）
+              </label>
+              <div style="display:inline-flex; align-items:center; gap:6px; font-size:0.82rem;">
+                <span>站名</span>
+                <input type="text" id="ai-auto-step" class="input" value="加工" style="width:92px; padding:3px 7px; font-size:0.82rem;" />
+                <span>用量</span>
+                <input type="number" id="ai-auto-qty" class="input" min="0.0001" step="0.0001" value="1" style="width:68px; padding:3px 7px; font-size:0.82rem;" />
+              </div>
+            </div>
+          </div>
           <div style="display:flex; gap:8px; align-items:flex-end; margin-top:8px; flex-wrap:wrap;">
             <div style="flex:1 1 240px;"><label>備註</label><input type="text" id="ai-note" class="input" /></div>
             <button type="submit" class="btn btn-primary">＋ 建立</button>
@@ -3018,6 +3256,7 @@ window.AppConsole = (function () {
             <button type="button" class="chip ${CState.itemTypeFilter === 'FG' ? 'active' : ''}" data-itype="FG">成品</button>
             <button type="button" class="chip ${CState.itemTypeFilter === 'ARCHIVED' ? 'active' : ''}" data-itype="ARCHIVED">已停用</button>
           </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-ai-batch-semi-raw">⚡ 半成品生成鑄胚</button>
           <button type="button" class="btn btn-primary btn-sm" id="btn-ai-toggle-form">${showItemForm ? '收合表單' : '＋ 新增料號'}</button>
         </div>
         <div id="admin-items-count" class="muted" style="font-size:0.83rem; margin-bottom:8px;"></div>
@@ -3032,7 +3271,24 @@ window.AppConsole = (function () {
     const codeInp = box.querySelector('#ai-code');
     const partInp = box.querySelector('#ai-part');
     const dwgInp = box.querySelector('#ai-dwg');
+    const typeSel = box.querySelector('#ai-type');
+    const semiAutoWrap = box.querySelector('#ai-semi-auto-wrap');
+    const autoRawChk = box.querySelector('#ai-auto-raw');
+    const autoRawPreview = box.querySelector('#ai-auto-raw-preview');
     const dupWarnEl = box.querySelector('#ai-dup-warn');
+
+    const syncSemiAutoUi = () => {
+      const isSemi = typeSel.value === 'SEMI';
+      semiAutoWrap.classList.toggle('hidden', !isSemi);
+      if (isSemi) {
+        const previewCode = buildSemiRawCode(codeInp.value) || '型號-鑄胚';
+        const existsTag = (S.items && S.items[previewCode]) ? '（已存在，僅建 BOM）' : '';
+        autoRawPreview.textContent = `${previewCode}${existsTag}`;
+      }
+    };
+    typeSel.addEventListener('change', syncSemiAutoUi);
+    codeInp.addEventListener('input', syncSemiAutoUi);
+    syncSemiAutoUi();
 
     const checkDuplicateLive = debounce(() => {
       const cVal = codeInp.value.trim();
@@ -3093,7 +3349,7 @@ window.AppConsole = (function () {
       const rec = {
         code,
         name: box.querySelector('#ai-name').value.trim() || code,
-        type: box.querySelector('#ai-type').value,
+        type: typeSel.value,
         unit: box.querySelector('#ai-unit').value.trim() || '顆',
         partNo: partInp.value.trim(),
         drawingNo: dwgInp.value.trim(),
@@ -3104,21 +3360,54 @@ window.AppConsole = (function () {
         archived: false,
         updatedAt: ts
       };
-      const audit = { logId, action: 'ITEM_CREATE', refTxId: code, operatorEmail: S.auth.email, operatorAlias: S.auth.alias, customerOrTarget: code, reason: `新增型號主檔 ${code}`, serverTime: ts };
+
+      const updates = {
+        [`public_view/items/${code}`]: rec,
+        'private_console/sync_flags/itemsDirty': true,
+        'private_console/sync_flags/mirrorDirty': true
+      };
+      const extraNotes = [];
+      if (rec.type === 'SEMI' && autoRawChk && autoRawChk.checked) {
+        const rawCode = buildSemiRawCode(code);
+        if (rawCode && rawCode !== code) {
+          if (!S.items || !S.items[rawCode]) {
+            updates[`public_view/items/${rawCode}`] = buildSemiRawRecord(rec, rawCode, ts);
+            extraNotes.push(`原料 ${rawCode}`);
+          }
+          if (!S.boms || !S.boms[code]) {
+            const stepName = (box.querySelector('#ai-auto-step').value || '').trim() || '加工';
+            const autoQty = E.roundQty(parseNumOrExpr(box.querySelector('#ai-auto-qty').value, 1));
+            updates[`public_view/boms/${code}`] = buildSemiDefaultBomRecord(code, rawCode, autoQty > 0 ? autoQty : 1, stepName, ts);
+            extraNotes.push('BOM');
+          }
+        }
+      }
+
+      const audit = {
+        logId,
+        action: 'ITEM_CREATE',
+        refTxId: code,
+        operatorEmail: S.auth.email,
+        operatorAlias: S.auth.alias,
+        customerOrTarget: code,
+        reason: `新增型號主檔 ${code}${extraNotes.length ? `（同步建立 ${extraNotes.join('、')}）` : ''}`,
+        serverTime: ts
+      };
+      updates[`private_console/audit_logs/${logId}`] = audit;
+      updates[`private_console/sync_queue/${qId}`] = audit;
+
       try {
-        await commitMultiPath({
-          [`public_view/items/${code}`]: rec,
-          [`private_console/audit_logs/${logId}`]: audit,
-          [`private_console/sync_queue/${qId}`]: audit,
-          'private_console/sync_flags/itemsDirty': true,
-          'private_console/sync_flags/mirrorDirty': true
-        });
+        await commitMultiPath(updates);
         CState.adminItemFormOpen = false;
-        E.showToast(`已建立：${code}`, 'success');
+        E.showToast(`已建立：${code}${extraNotes.length ? `（含 ${extraNotes.join('、')}）` : ''}`, 'success');
         renderAdminItems(box);
       } catch (err) { E.showToast('建立失敗：' + err.message, 'error'); }
     });
 
+    const batchSemiBtn = box.querySelector('#btn-ai-batch-semi-raw');
+    if (batchSemiBtn) {
+      batchSemiBtn.addEventListener('click', () => openBatchSemiRawModal(box));
+    }
     const toggleAiBtn = box.querySelector('#btn-ai-toggle-form');
     if (toggleAiBtn) {
       toggleAiBtn.addEventListener('click', () => {
