@@ -942,26 +942,26 @@ window._WmsInternal = (function () {
         background: #2563eb; color: #fff; border-color: #2563eb; transform: translateY(-1px);
       }
 
-      /* V10: 批號追溯全新乾淨外框排版（依型號分框） */
+      /* V17: 批號追溯極簡清爽卡片排版（去除多層框線與重複標籤） */
       .wms-trace-root {
-        display: flex; flex-direction: column; gap: 18px;
+        display: flex; flex-direction: column; gap: 16px;
       }
       .wms-trace-item-card {
         background: #fff;
-        border: 2px solid #cbd5e1;
+        border: 1px solid #cbd5e1;
         border-radius: 14px;
-        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.06);
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
         overflow: hidden;
       }
       .wms-trace-item-head {
         display: flex; justify-content: space-between; align-items: center;
         gap: 12px; flex-wrap: wrap;
         padding: 13px 18px;
-        background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
-        border-bottom: 1.5px solid #cbd5e1;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
       }
       .wms-trace-item-model {
-        font-size: 1.38rem; font-weight: 800; color: #0f172a;
+        font-size: 1.32rem; font-weight: 800; color: #0f172a;
         letter-spacing: 0.01em; line-height: 1.2;
       }
       .wms-trace-stock-group {
@@ -969,16 +969,16 @@ window._WmsInternal = (function () {
       }
       .wms-trace-stock-pill {
         display: inline-flex; align-items: center; gap: 5px;
-        padding: 5px 12px; border-radius: 9px;
-        background: #fff; border: 1px solid #cbd5e1;
-        font-size: 0.92rem; font-weight: 700; color: #334155;
+        padding: 4px 11px; border-radius: 8px;
+        background: #fff; border: 1px solid #e2e8f0;
+        font-size: 0.88rem; font-weight: 700; color: #475569;
         font-variant-numeric: tabular-nums;
       }
       .wms-trace-stock-pill.has-qty {
-        background: #eff6ff; border-color: #93c5fd; color: #1e3a8a;
+        background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a;
       }
       .wms-trace-stock-pill strong {
-        font-size: 1.02rem; font-weight: 800;
+        font-size: 0.98rem; font-weight: 800;
       }
       .wms-trace-cols {
         display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -988,42 +988,50 @@ window._WmsInternal = (function () {
       }
       body.mode-mobile .wms-trace-cols { grid-template-columns: 1fr; }
       .wms-trace-col {
-        padding: 14px 18px; min-width: 0;
+        padding: 16px 18px; min-width: 0;
       }
       .wms-trace-col.col-src {
-        border-right: 1.5px solid #e2e8f0;
+        border-right: 1px solid #e2e8f0;
       }
       @media (max-width: 760px) {
-        .wms-trace-col.col-src { border-right: none; border-bottom: 1.5px solid #e2e8f0; }
+        .wms-trace-col.col-src { border-right: none; border-bottom: 1px solid #e2e8f0; }
       }
-      body.mode-mobile .wms-trace-col.col-src { border-right: none; border-bottom: 1.5px solid #e2e8f0; }
+      body.mode-mobile .wms-trace-col.col-src { border-right: none; border-bottom: 1px solid #e2e8f0; }
       .wms-trace-col-head {
-        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-        margin-bottom: 10px; font-size: 0.94rem; font-weight: 800; color: #1e293b;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        margin-bottom: 12px; font-size: 0.92rem; font-weight: 800; color: #334155;
       }
       .wms-trace-ship-total {
         display: inline-flex; align-items: center; gap: 4px;
-        background: #dbeafe; border: 1px solid #93c5fd; color: #1d4ed8;
-        border-radius: 999px; padding: 2px 10px; font-size: 0.82rem; font-weight: 800;
+        background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8;
+        border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 800;
+        font-variant-numeric: tabular-nums;
       }
       .wms-trace-src-list, .wms-trace-dst-list {
-        display: flex; flex-direction: column; gap: 8px;
+        display: flex; flex-direction: column; gap: 10px;
       }
       .wms-trace-src-row {
-        display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-        background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #2563eb;
-        border-radius: 9px; padding: 9px 12px; font-size: 0.9rem; color: #1e293b;
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        background: #fff; border: 1px solid #e2e8f0;
+        border-radius: 10px; padding: 10px 14px; font-size: 0.88rem; color: #1e293b;
       }
+      .wms-trace-src-left {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;
+      }
+      .wms-trace-src-qty {
+        font-variant-numeric: tabular-nums; color: #0f172a; white-space: nowrap;
+      }
+      .wms-trace-src-qty strong { font-size: 0.96rem; font-weight: 800; }
       .wms-trace-src-comps {
-        margin-top: 6px; padding-left: 12px; border-left: 2px solid #cbd5e1;
-        display: flex; flex-direction: column; gap: 5px;
+        margin-top: 8px; padding-top: 8px; border-top: 1px solid #f1f5f9;
+        display: flex; flex-direction: column; gap: 6px; width: 100%;
       }
       .wms-trace-src-comp-row {
-        font-size: 0.84rem; color: #334155; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+        font-size: 0.84rem; color: #334155; display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
       }
       .wms-trace-comp-lot-btn {
-        border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8;
-        border-radius: 6px; padding: 1px 7px; font-size: 0.78rem; font-weight: 700;
+        border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8;
+        border-radius: 6px; padding: 1px 7px; font-size: 0.77rem; font-weight: 700;
         font-family: ui-monospace, monospace; cursor: pointer;
         transition: all 0.12s ease;
       }
@@ -1040,54 +1048,69 @@ window._WmsInternal = (function () {
         margin-top: 0; gap: 4px; flex-direction: column; align-items: flex-start;
       }
       .wms-trace-branch {
-        background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #16a34a;
-        border-radius: 9px; padding: 9px 12px;
-        display: flex; flex-direction: column; gap: 6px;
+        background: #fff; border: 1px solid #e2e8f0;
+        border-radius: 10px; overflow: hidden;
       }
-      .wms-trace-branch-tag {
-        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-        font-size: 0.78rem; font-weight: 700; color: #15803d; line-height: 1.2;
-      }
-      .wms-trace-used-pill {
-        display: inline-flex; align-items: center;
-        background: #dcfce7; border: 1px solid #86efac; color: #166534;
-        border-radius: 999px; padding: 1px 8px; font-size: 0.76rem; font-weight: 800;
-        font-variant-numeric: tabular-nums;
+      .wms-trace-branch-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        padding: 9px 14px; background: #f8fafc;
       }
       .wms-trace-child-head {
         display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-        font-size: 0.94rem; color: #0f172a;
+        font-size: 0.94rem; color: #0f172a; min-width: 0;
       }
-      .wms-trace-child-head strong { font-size: 0.98rem; }
+      .wms-trace-child-head strong { font-size: 0.98rem; font-weight: 800; }
+      .wms-trace-used-pill {
+        display: inline-flex; align-items: center;
+        background: #ecfdf5; border: 1px solid #a7f3d0; color: #166534;
+        border-radius: 999px; padding: 2px 10px; font-size: 0.8rem; font-weight: 800;
+        font-variant-numeric: tabular-nums; white-space: nowrap;
+      }
+      .wms-trace-branch-body {
+        padding: 8px 14px; background: #fff; border-top: 1px solid #e2e8f0;
+        display: flex; flex-direction: column; gap: 6px;
+      }
       .wms-trace-lot-pill {
         display: inline-flex; align-items: center;
-        background: #fff; border: 1px solid #cbd5e1; color: #334155;
-        border-radius: 6px; padding: 1px 7px; font-size: 0.78rem; font-weight: 700;
+        background: #f8fafc; border: 1px solid #e2e8f0; color: #475569;
+        border-radius: 6px; padding: 1px 7px; font-size: 0.77rem; font-weight: 700;
         font-family: ui-monospace, monospace;
       }
       .wms-trace-ship-row {
-        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-        background: #ecfdf5; border: 1px solid #bbf7d0; border-radius: 7px;
-        padding: 6px 10px; font-size: 0.86rem; color: #166534; font-weight: 600;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        padding: 4px 0; font-size: 0.86rem; color: #334155;
       }
-      .wms-trace-ship-row strong { color: #14532d; font-weight: 800; }
+      .wms-trace-ship-row + .wms-trace-ship-row {
+        border-top: 1px dashed #e2e8f0; padding-top: 7px;
+      }
+      .wms-trace-ship-row.is-root {
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+        padding: 10px 14px;
+      }
+      .wms-trace-ship-meta {
+        display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .wms-trace-ship-meta strong { color: #0f172a; font-weight: 800; }
+      .wms-trace-date { color: #64748b; font-size: 0.84rem; }
+      .wms-trace-dot { color: #cbd5e1; }
       .wms-trace-ship-inv-btn {
-        border: 1px solid #93c5fd; background: #dbeafe; color: #1d4ed8;
-        border-radius: 6px; padding: 1px 8px; font-size: 0.78rem; font-weight: 800;
-        cursor: pointer; transition: all 0.12s;
+        border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8;
+        border-radius: 6px; padding: 2px 9px; font-size: 0.78rem; font-weight: 800;
+        font-family: ui-monospace, monospace; cursor: pointer; transition: all 0.12s;
       }
       .wms-trace-ship-inv-btn:hover { background: #2563eb; color: #fff; border-color: #2563eb; }
       .wms-trace-scrap-row {
-        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-        background: #fef2f2; border: 1px solid #fecaca; border-radius: 7px;
+        display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+        background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px;
         padding: 6px 10px; font-size: 0.84rem; color: #991b1b; font-weight: 600;
       }
       .wms-trace-nested {
-        margin-top: 4px; padding-left: 12px; border-left: 2px solid #cbd5e1;
-        display: flex; flex-direction: column; gap: 6px;
+        padding-left: 10px; border-left: 2px solid #e2e8f0;
+        display: flex; flex-direction: column; gap: 8px;
       }
       .wms-trace-empty {
-        color: #64748b; font-size: 0.88rem; padding: 8px 4px;
+        color: #94a3b8; font-size: 0.86rem; padding: 4px 2px;
       }
       .wms-trace-order-card {
         background: #fff; border: 2px solid #cbd5e1 !important;

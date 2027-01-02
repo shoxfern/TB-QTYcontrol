@@ -1816,9 +1816,11 @@
         : '';
       blocks.push(`
         <div class="wms-trace-src-row">
-          <span>${E.escapeHtml(ib.date)}</span>
-          ${ibLotHtml}
-          <span>進貨 <strong>${ib.qty}</strong></span>
+          <div class="wms-trace-src-left">
+            <span class="wms-trace-date">${E.escapeHtml(ib.date)}</span>
+            ${ibLotHtml}
+          </div>
+          <span class="wms-trace-src-qty">進貨 <strong>${ib.qty}</strong></span>
         </div>`);
     });
 
@@ -1836,10 +1838,10 @@
         </div>` : '';
 
       blocks.push(`
-        <div class="wms-trace-src-row" style="flex-direction:column; align-items:stretch; gap:4px;">
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <span>${E.escapeHtml(wk.date)}</span>
-            <span>${wk.goodQty > 0 ? `生產 <strong>${wk.goodQty}</strong>` : '用料紀錄'}</span>
+        <div class="wms-trace-src-row" style="flex-direction:column; align-items:stretch; gap:0;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+            <span class="wms-trace-date">${E.escapeHtml(wk.date)}</span>
+            <span class="wms-trace-src-qty">${wk.goodQty > 0 ? `生產 <strong>${wk.goodQty}</strong>` : '用料紀錄'}</span>
           </div>
           ${compHtml}
         </div>`);
@@ -1854,7 +1856,7 @@
     return `<div class="wms-trace-src-list">${blocks.join('')}</div>`;
   }
 
-  function renderForwardNodeHtml(nodeData) {
+  function renderForwardNodeHtml(nodeData, isNested = false) {
     const blocks = [];
 
     nodeData.directOutbounds.forEach(ob => {
@@ -1862,49 +1864,63 @@
       const hasSched = Boolean(ob.schedId && S.schedules && S.schedules[ob.schedId]);
       const destHtml = destLabel
         ? (hasSched
-            ? `<span class="wms-trace-sep">｜</span><button type="button" class="wms-trace-ship-inv-btn" data-tr-open-sc="${E.escapeHtml(ob.schedId)}" title="查看訂單詳情">${E.escapeHtml(destLabel)}</button>`
-            : `<span class="wms-trace-sep">｜</span><span class="badge badge-blue">${E.escapeHtml(destLabel)}</span>`)
+            ? `<button type="button" class="wms-trace-ship-inv-btn" data-tr-open-sc="${E.escapeHtml(ob.schedId)}" title="查看訂單詳情">${E.escapeHtml(destLabel)}</button>`
+            : `<span class="wms-trace-lot-pill">${E.escapeHtml(destLabel)}</span>`)
         : '';
       blocks.push(`
-        <div class="wms-trace-ship-row">
-          <span>🚚 已出貨 <strong>${ob.qty}</strong></span>
-          <span class="wms-trace-sep">｜</span>
-          <span>${E.escapeHtml(ob.date)}</span>
+        <div class="wms-trace-ship-row ${isNested ? '' : 'is-root'}">
+          <div class="wms-trace-ship-meta">
+            <span>訂單出貨數 <strong>${ob.qty}</strong></span>
+            <span class="wms-trace-dot">·</span>
+            <span class="wms-trace-date">${E.escapeHtml(ob.date)}</span>
+          </div>
           ${destHtml}
         </div>`);
     });
 
     nodeData.children.forEach(ch => {
-      const subHtml = renderForwardNodeHtml(ch.sub);
-      const lotHtml = !isInvalidTraceLot(ch.displayLot)
+      const subHtml = renderForwardNodeHtml(ch.sub, true);
+      const hasDirectOut = ch.sub.directOutbounds.length > 0;
+      const hasNestedChild = ch.sub.children.length > 0;
+      const hasScraps = ch.sub.scraps.length > 0;
+      const hasAnySub = hasDirectOut || hasNestedChild || hasScraps;
+
+      // 若下層出貨單號與批號完全相同，避免上下重複顯示同一組號碼
+      const dispLotLow = String(ch.displayLot || '').trim().toLowerCase();
+      const allOutMatchLot = hasDirectOut && !hasNestedChild && ch.sub.directOutbounds.every(ob => {
+        const lbl = String(ob.invoiceNo || ob.poNumber || '').trim().toLowerCase();
+        return lbl && lbl === dispLotLow;
+      });
+      const lotHtml = (!isInvalidTraceLot(ch.displayLot) && !allOutMatchLot)
         ? `<span class="wms-trace-lot-pill">批號 ${E.escapeHtml(ch.displayLot)}</span>`
         : '';
-      const hasNestedOutOrChild = ch.sub.directOutbounds.length > 0 || ch.sub.children.length > 0 || ch.sub.scraps.length > 0;
-      const innerHtml = hasNestedOutOrChild
-        ? `<div class="wms-trace-nested">${subHtml}</div>`
-        : `<div class="wms-trace-empty" style="padding:2px 0 0; font-size:0.82rem;">未出貨</div>`;
+
+      const bodyContent = hasAnySub
+        ? (hasNestedChild ? `<div class="wms-trace-nested">${subHtml}</div>` : subHtml)
+        : `<div class="wms-trace-empty" style="padding:2px 0; font-size:0.82rem;">尚未出貨</div>`;
 
       blocks.push(`
         <div class="wms-trace-branch">
-          <div class="wms-trace-branch-tag">
-            <span>↘ 投入生產</span>
+          <div class="wms-trace-branch-head">
+            <div class="wms-trace-child-head">
+              <strong>${E.escapeHtml(ch.itemCode)}</strong>
+              ${lotHtml}
+            </div>
             ${ch.usedQty > 0 ? `<span class="wms-trace-used-pill">使用 ${ch.usedQty}</span>` : ''}
           </div>
-          <div class="wms-trace-child-head">
-            <strong>${E.escapeHtml(ch.itemCode)}</strong>
-            ${lotHtml}
+          <div class="wms-trace-branch-body">
+            ${bodyContent}
           </div>
-          ${innerHtml}
         </div>`);
     });
 
     nodeData.scraps.forEach(sc => {
       blocks.push(`
         <div class="wms-trace-scrap-row">
-          <span>🗑️ 報廢 <strong>${sc.qty}</strong></span>
-          <span class="wms-trace-sep">｜</span>
+          <span>報廢 <strong>${sc.qty}</strong></span>
+          <span class="wms-trace-dot">·</span>
           <span>${E.escapeHtml(sc.date)}</span>
-          ${sc.reason ? `<span class="wms-trace-sep">｜</span><span>${E.escapeHtml(sc.reason)}</span>` : ''}
+          ${sc.reason ? `<span class="wms-trace-dot">·</span><span>${E.escapeHtml(sc.reason)}</span>` : ''}
         </div>`);
     });
 
@@ -2009,7 +2025,7 @@
               <div class="wms-trace-col col-dst">
                 <div class="wms-trace-col-head">
                   <span>⬇️ 去向</span>
-                  ${item.totalUsed > 0 ? `<span class="wms-trace-ship-total">📦 已使用 ${item.totalUsed}</span>` : ''}
+                  ${item.totalUsed > 0 ? `<span class="wms-trace-ship-total">已使用 ${item.totalUsed}</span>` : ''}
                 </div>
                 ${dstHtml}
               </div>
