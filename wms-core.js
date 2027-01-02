@@ -1033,13 +1033,26 @@ window._WmsInternal = (function () {
       .wms-inv-name-td {
         color: #334155; font-size: 0.84rem; max-width: 260px; word-break: break-word;
       }
+      .wms-inv-spec-td {
+        font-size: 0.8rem; min-width: 130px; max-width: 240px; word-break: break-word;
+      }
+      .wms-inv-spec-td .spec-sub {
+        margin-top: 0; gap: 4px; flex-direction: column; align-items: flex-start;
+      }
       .wms-trace-branch {
         background: #f8fafc; border: 1px solid #e2e8f0; border-left: 3.5px solid #16a34a;
         border-radius: 9px; padding: 9px 12px;
         display: flex; flex-direction: column; gap: 6px;
       }
       .wms-trace-branch-tag {
+        display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
         font-size: 0.78rem; font-weight: 700; color: #15803d; line-height: 1.2;
+      }
+      .wms-trace-used-pill {
+        display: inline-flex; align-items: center;
+        background: #dcfce7; border: 1px solid #86efac; color: #166534;
+        border-radius: 999px; padding: 1px 8px; font-size: 0.76rem; font-weight: 800;
+        font-variant-numeric: tabular-nums;
       }
       .wms-trace-child-head {
         display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -2707,7 +2720,7 @@ window._WmsInternal = (function () {
 
   function cleanupInventoryTableLayout() {
     const panel = document.getElementById('panel-inventory');
-    if (!panel) return { modelColIdx: 0, nameColIdx: 1, wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7, colDefs: [] };
+    if (!panel) return { modelColIdx: 0, nameColIdx: 1, specColIdx: 2, wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 8, colDefs: [] };
 
     // 隱藏「有 WIP」篩選按鈕與舊版全域搜尋框
     panel.querySelectorAll('.chip, button').forEach(btn => {
@@ -2719,13 +2732,13 @@ window._WmsInternal = (function () {
     });
 
     const table = panel.querySelector('table');
-    if (!table) return { modelColIdx: 0, nameColIdx: 1, wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 7, colDefs: [] };
+    if (!table) return { modelColIdx: 0, nameColIdx: 1, specColIdx: 2, wipColIdx: -1, totalColIdx: -1, statusColIdx: -1, visibleCols: 8, colDefs: [] };
 
-    // V12: 將原本第 1 欄「型號 / 品名」拆分為獨立「型號」與「品名」兩欄
+    // V16: 欄位結構為「型號」「品名」「料號 / 圖號」各自獨立
     const headRow = table.querySelector('thead tr');
-    if (headRow && !headRow.querySelector('th[data-wms-col="name"]')) {
+    if (headRow) {
       const th0 = headRow.querySelector('th');
-      if (th0) {
+      if (th0 && !headRow.querySelector('th[data-wms-col="name"]')) {
         th0.dataset.wmsCol = 'model';
         th0.dataset.baseTitle = '型號';
         const nameTh = document.createElement('th');
@@ -2734,9 +2747,17 @@ window._WmsInternal = (function () {
         nameTh.textContent = '品名';
         headRow.insertBefore(nameTh, th0.nextSibling);
       }
+      const nameThEl = headRow.querySelector('th[data-wms-col="name"]');
+      if (nameThEl && !headRow.querySelector('th[data-wms-col="spec"]')) {
+        const specTh = document.createElement('th');
+        specTh.dataset.wmsCol = 'spec';
+        specTh.dataset.baseTitle = '料號 / 圖號';
+        specTh.textContent = '料號 / 圖號';
+        headRow.insertBefore(specTh, nameThEl.nextSibling);
+      }
     }
 
-    let modelColIdx = 0, nameColIdx = 1, wipColIdx = -1, totalColIdx = -1, statusColIdx = -1, visibleCols = 0;
+    let modelColIdx = 0, nameColIdx = 1, specColIdx = 2, wipColIdx = -1, totalColIdx = -1, statusColIdx = -1, visibleCols = 0;
     const colDefs = [];
     const ths = Array.from(table.querySelectorAll('thead th'));
     ths.forEach((th, idx) => {
@@ -2759,6 +2780,9 @@ window._WmsInternal = (function () {
         } else if (th.dataset.wmsCol === 'name') {
           nameColIdx = idx;
           cleanTitle = '品名';
+        } else if (th.dataset.wmsCol === 'spec') {
+          specColIdx = idx;
+          cleanTitle = '料號 / 圖號';
         } else if (rawTxt.includes('庫房帳')) {
           cleanTitle = rawTxt.replace('庫房帳', '庫房');
         } else if (rawTxt.includes('現場帳')) {
@@ -2773,7 +2797,7 @@ window._WmsInternal = (function () {
         }
       }
     });
-    return { modelColIdx, nameColIdx, wipColIdx, totalColIdx, statusColIdx, visibleCols: visibleCols || 7, colDefs };
+    return { modelColIdx, nameColIdx, specColIdx, wipColIdx, totalColIdx, statusColIdx, visibleCols: visibleCols || 8, colDefs };
   }
 
   function renderInvFilterSummaryBar() {
@@ -2818,16 +2842,22 @@ window._WmsInternal = (function () {
     }
   }
 
-  function matchModelColumn(code, it, query) {
+  function buildInvSpecCellHtml(it) {
+    if (!it || (!it.partNo && !it.drawingNo)) return '<span class="muted">--</span>';
+    const parts = [];
+    if (it.partNo) parts.push(`<span class="spec-pill">料:${E.escapeHtml(it.partNo)}</span>`);
+    if (it.drawingNo) parts.push(`<span class="spec-pill">圖:${E.escapeHtml(it.drawingNo)}</span>`);
+    return `<div class="spec-sub">${parts.join('')}</div>`;
+  }
+
+  function matchModelColumn(code, query) {
     const tokens = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (tokens.length === 0) return true;
     const rawCode = String(code || '').toLowerCase();
     const fuzzyCode = normalizeFuzzy(code);
-    const rawDwg = String((it && it.drawingNo) || '').toLowerCase();
-    const rawPart = String((it && it.partNo) || '').toLowerCase();
     return tokens.every(t => {
       const ft = normalizeFuzzy(t);
-      return rawCode.includes(t) || (ft && fuzzyCode.includes(ft)) || rawDwg.includes(t) || rawPart.includes(t);
+      return rawCode.includes(t) || (ft && fuzzyCode.includes(ft));
     });
   }
 
@@ -2838,7 +2868,7 @@ window._WmsInternal = (function () {
     if (CState.invObserver) CState.invObserver.disconnect();
     try {
       if (!CState.invColFilters) CState.invColFilters = {};
-      const { modelColIdx, nameColIdx, wipColIdx, totalColIdx, statusColIdx, visibleCols, colDefs } = cleanupInventoryTableLayout();
+      const { modelColIdx, nameColIdx, specColIdx, wipColIdx, totalColIdx, statusColIdx, visibleCols, colDefs } = cleanupInventoryTableLayout();
       const panel = document.getElementById('panel-inventory');
       const table = panel ? panel.querySelector('table') : null;
       if (table) {
@@ -2866,21 +2896,34 @@ window._WmsInternal = (function () {
         if (code) tr.dataset.code = code;
         const it = code ? (S.items && S.items[code]) : null;
 
-        // V12: 拆分「型號」與「品名」兩欄（若此列尚未拆分）
-        if (!tr.querySelector('td.wms-inv-name-td')) {
+        // V16: 「型號」只保留型號；「品名」與「料號 / 圖號」各自獨立成欄
+        let nameTd = tr.querySelector('td.wms-inv-name-td');
+        if (!nameTd) {
           let fallbackName = '';
           const mutedEl = td0.querySelector('.muted, small, div:not(.spec-sub)');
           if (mutedEl) fallbackName = (mutedEl.textContent || '').trim();
           const nameText = (it && it.name) ? String(it.name).trim() : fallbackName;
 
-          td0.innerHTML = `<strong>${E.escapeHtml(code)}</strong>${it && (it.drawingNo || it.partNo) ? formatItemSpecHtml(it) : ''}`;
+          td0.innerHTML = `<strong>${E.escapeHtml(code)}</strong>`;
 
-          const nameTd = document.createElement('td');
+          nameTd = document.createElement('td');
           nameTd.className = 'wms-inv-name-td';
           nameTd.textContent = nameText || '--';
           tr.insertBefore(nameTd, td0.nextSibling);
-        } else if (it && (it.drawingNo || it.partNo) && !td0.querySelector('.spec-sub')) {
-          td0.insertAdjacentHTML('beforeend', formatItemSpecHtml(it));
+        } else {
+          // 清除型號欄內殘留的料號/圖號
+          td0.querySelectorAll('.spec-sub').forEach(el => el.remove());
+        }
+
+        let specTd = tr.querySelector('td.wms-inv-spec-td');
+        if (!specTd) {
+          specTd = document.createElement('td');
+          specTd.className = 'wms-inv-spec-td';
+          specTd.innerHTML = buildInvSpecCellHtml(it);
+          tr.insertBefore(specTd, nameTd.nextSibling);
+        } else {
+          const nextSpecHtml = buildInvSpecCellHtml(it);
+          if (specTd.innerHTML !== nextSpecHtml) specTd.innerHTML = nextSpecHtml;
         }
 
         const tds = tr.children;
@@ -2902,10 +2945,13 @@ window._WmsInternal = (function () {
           const cIdx = Number(colKey);
           const cell = tds[cIdx];
           if (cIdx === modelColIdx) {
-            if (!matchModelColumn(code, it, kwRaw)) { matched = false; break; }
+            if (!matchModelColumn(code, kwRaw)) { matched = false; break; }
           } else if (cIdx === nameColIdx) {
             const nameHay = [cell ? (cell.textContent || '') : '', (it && it.name) || '', (it && it.note) || ''].join(' ');
             if (!matchMultiKeywords(nameHay, kwRaw)) { matched = false; break; }
+          } else if (cIdx === specColIdx) {
+            const specHay = [cell ? (cell.textContent || '') : '', (it && it.partNo) || '', (it && it.drawingNo) || ''].join(' ');
+            if (!matchMultiKeywords(specHay, kwRaw)) { matched = false; break; }
           } else {
             const hay = cell ? (cell.textContent || '') : '';
             if (!matchMultiKeywords(hay, kwRaw)) { matched = false; break; }
@@ -2916,8 +2962,11 @@ window._WmsInternal = (function () {
         if (matched) visibleCount++;
         const modelKw = CState.invColFilters[String(modelColIdx)] || '';
         const nameKw = CState.invColFilters[String(nameColIdx)] || '';
+        const specKw = CState.invColFilters[String(specColIdx)] || '';
         const rank = matched
-          ? (modelKw ? scorePrimaryMatch(code, modelKw) : (nameKw ? scorePrimaryMatch((it && it.name) || '', nameKw) : 0))
+          ? (modelKw ? scorePrimaryMatch(code, modelKw)
+              : (nameKw ? scorePrimaryMatch((it && it.name) || '', nameKw)
+                  : (specKw ? scorePrimaryMatch(`${(it && it.partNo) || ''} ${(it && it.drawingNo) || ''}`, specKw) : 0)))
           : 99;
         dataEntries.push({ tr, code, rank });
       }

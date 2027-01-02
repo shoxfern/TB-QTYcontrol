@@ -1702,7 +1702,7 @@
   function buildForwardNodeData(itemCode, lotNo, rootLotLow, depth = 0, visited = new Set()) {
     const keyLow = `${itemCode}||${String(lotNo || '').trim().toLowerCase()}`;
     if (depth > 6 || visited.has(keyLow)) {
-      return { directOutbounds: [], scraps: [], children: [], shippedTxMap: new Map() };
+      return { directOutbounds: [], scraps: [], children: [], shippedTxMap: new Map(), directOutQty: 0, consumedOutQty: 0, scrapOutQty: 0, totalUsed: 0 };
     }
     const nextVisited = new Set(visited);
     nextVisited.add(keyLow);
@@ -1711,6 +1711,8 @@
     const directOutbounds = [];
     const scraps = [];
     const shippedTxMap = new Map();
+    let directOutQty = 0;
+    let scrapOutQty = 0;
 
     txs.forEach(tx => {
       if (tx.txType === 'OUTBOUND') {
@@ -1727,24 +1729,33 @@
           schedId: tx.schedId || ''
         });
         shippedTxMap.set(tx.txId, qty);
+        directOutQty = E.roundQty(directOutQty + qty);
       } else if (tx.txType === 'ADJUST' && (tx.subType === 'SCRAP' || Number(tx.scrapQty) > 0)) {
         const sq = E.roundQty(Number(tx.scrapQty) || Math.abs(Number(tx.goodQty) || 0));
-        if (sq > 0.0001) scraps.push({ date: tx.txDate || '--', qty: sq, reason: tx.scrapReason || '' });
+        if (sq > 0.0001) {
+          scraps.push({ date: tx.txDate || '--', qty: sq, reason: tx.scrapReason || '' });
+          scrapOutQty = E.roundQty(scrapOutQty + sq);
+        }
       }
     });
     directOutbounds.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
     const consumedRefs = Idx.consumedByItemLot.get(keyLow) || [];
-    const childGroupMap = new Map(); // "childCode||childLotLow" -> { itemCode, lotNo, earliestDate }
-    consumedRefs.forEach(({ tx }) => {
+    const childGroupMap = new Map(); // "childCode||childLotLow" -> { itemCode, lotNo, earliestDate, usedQty }
+    let consumedOutQty = 0;
+    consumedRefs.forEach(({ tx, qty }) => {
       if (!tx || !tx.itemCode) return;
       const cCode = String(tx.itemCode).trim();
       const cLot = String(tx.lotNo || '--').trim();
       const ck = `${cCode}||${cLot.toLowerCase()}`;
+      const uq = E.roundQty(Number(qty) || 0);
+      consumedOutQty = E.roundQty(consumedOutQty + uq);
       if (!childGroupMap.has(ck)) {
-        childGroupMap.set(ck, { itemCode: cCode, lotNo: cLot, earliestDate: tx.txDate || '9999-99-99' });
-      } else if (tx.txDate && tx.txDate < childGroupMap.get(ck).earliestDate) {
-        childGroupMap.get(ck).earliestDate = tx.txDate;
+        childGroupMap.set(ck, { itemCode: cCode, lotNo: cLot, earliestDate: tx.txDate || '9999-99-99', usedQty: uq });
+      } else {
+        const g = childGroupMap.get(ck);
+        g.usedQty = E.roundQty(g.usedQty + uq);
+        if (tx.txDate && tx.txDate < g.earliestDate) g.earliestDate = tx.txDate;
       }
     });
 
@@ -1764,12 +1775,14 @@
         rawLotNo: ch.lotNo,
         displayLot,
         earliestDate: ch.earliestDate,
+        usedQty: ch.usedQty,
         sub
       });
     });
 
     children.sort((a, b) => String(a.earliestDate).localeCompare(String(b.earliestDate)) || String(a.itemCode).localeCompare(String(b.itemCode)));
-    return { directOutbounds, scraps, children, shippedTxMap };
+    const totalUsed = E.roundQty(directOutQty + consumedOutQty + scrapOutQty);
+    return { directOutbounds, scraps, children, shippedTxMap, directOutQty, consumedOutQty, scrapOutQty, totalUsed };
   }
 
   function renderSourceColumnHtml(itemCode, lotNo) {
@@ -1781,7 +1794,7 @@
     txs.forEach(tx => {
       const q = E.roundQty(Number(tx.goodQty) || 0);
       if (tx.txType === 'INBOUND' || (tx.txType === 'ADJUST' && q > 0 && tx.subType !== 'SCRAP')) {
-        if (q > 0.0001) inbounds.push({ date: tx.txDate || '--', qty: q });
+        if (q > 0.0001) inbounds.push({ date: tx.txDate || '--', qty: q, lotNo: String(tx.lotNo || lotNo || '--').trim() });
       } else if (tx.txType === 'WORKLOG') {
         const cLots = Array.isArray(tx.consumedLots) ? tx.consumedLots : Object.values(tx.consumedLots || {});
         const validComps = cLots
@@ -1798,9 +1811,13 @@
 
     const blocks = [];
     inbounds.forEach(ib => {
+      const ibLotHtml = !isInvalidTraceLot(ib.lotNo)
+        ? `<span class="wms-trace-lot-pill">批號 ${E.escapeHtml(ib.lotNo)}</span>`
+        : '';
       blocks.push(`
         <div class="wms-trace-src-row">
           <span>${E.escapeHtml(ib.date)}</span>
+          ${ibLotHtml}
           <span>進貨 <strong>${ib.qty}</strong></span>
         </div>`);
     });
@@ -1830,7 +1847,7 @@
 
     if (blocks.length === 0) {
       if (lotNo === 'INIT' || lotNo === 'WH-INIT' || lotNo === 'WH-前期餘額') {
-        return `<div class="wms-trace-src-row"><span>期初庫存</span></div>`;
+        return `<div class="wms-trace-src-row"><span>期初庫存</span><span class="wms-trace-lot-pill">批號 ${E.escapeHtml(lotNo)}</span></div>`;
       }
       return `<div class="wms-trace-empty">無來源紀錄</div>`;
     }
@@ -1869,7 +1886,10 @@
 
       blocks.push(`
         <div class="wms-trace-branch">
-          <div class="wms-trace-branch-tag">↘ 投入生產</div>
+          <div class="wms-trace-branch-tag">
+            <span>↘ 投入生產</span>
+            ${ch.usedQty > 0 ? `<span class="wms-trace-used-pill">使用 ${ch.usedQty}</span>` : ''}
+          </div>
           <div class="wms-trace-child-head">
             <strong>${E.escapeHtml(ch.itemCode)}</strong>
             ${lotHtml}
@@ -1954,15 +1974,14 @@
         const whQty = E.roundQty((S.computed.whLots && S.computed.whLots[keyExact]) || 0);
         const flQty = E.roundQty((S.computed.lots && S.computed.lots[keyExact]) || 0);
         const fwd = buildForwardNodeData(m.itemCode, m.lotNo, m.lotNo.toLowerCase(), 0, new Set());
-        let totalShipped = 0;
-        fwd.shippedTxMap.forEach(q => { totalShipped = E.roundQty(totalShipped + q); });
-        const hasActivity = totalShipped > 0 || fwd.children.length > 0 || fwd.scraps.length > 0;
-        return { ...m, whQty, flQty, fwd, totalShipped, hasActivity };
+        const totalUsed = E.roundQty(fwd.totalUsed || 0);
+        const hasActivity = totalUsed > 0 || fwd.children.length > 0 || fwd.scraps.length > 0 || fwd.directOutbounds.length > 0;
+        return { ...m, whQty, flQty, fwd, totalUsed, hasActivity };
       });
 
       enriched.sort((a, b) => {
         if (a.hasActivity !== b.hasActivity) return a.hasActivity ? -1 : 1;
-        if (a.totalShipped !== b.totalShipped) return b.totalShipped - a.totalShipped;
+        if (a.totalUsed !== b.totalUsed) return b.totalUsed - a.totalUsed;
         return String(a.itemCode).localeCompare(String(b.itemCode));
       });
 
@@ -1990,7 +2009,7 @@
               <div class="wms-trace-col col-dst">
                 <div class="wms-trace-col-head">
                   <span>⬇️ 去向</span>
-                  ${item.totalShipped > 0 ? `<span class="wms-trace-ship-total">🚚 已出貨 ${item.totalShipped}</span>` : ''}
+                  ${item.totalUsed > 0 ? `<span class="wms-trace-ship-total">📦 已使用 ${item.totalUsed}</span>` : ''}
                 </div>
                 ${dstHtml}
               </div>
